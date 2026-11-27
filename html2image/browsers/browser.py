@@ -26,6 +26,11 @@ CONNECTION_ERRORS = (OSError, WebSocketException)
 
 CONNECTION_LOST = 'The connection to the browser was lost.'
 
+# The longest wait, in seconds, for a browser that was just launched, until
+# html2image can connect to it. The first start on a new machine can take
+# more than a minute. If the browser exits with an error, the wait will stop.
+START_TIMEOUT = 120
+
 
 def read_message(raw):
     """Return the message `raw`, received from the browser, as a dict.

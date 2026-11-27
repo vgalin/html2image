@@ -1,6 +1,7 @@
 from .browser import (
     CONNECTION_ERRORS,
     CONNECTION_LOST,
+    START_TIMEOUT,
     CDPBrowser,
     ConcurrentBrowser,
     read_message,
@@ -41,6 +42,11 @@ logger = logging.getLogger(__name__)
 CDP_TIMEOUT = 30
 
 TIMEOUT_ERRORS = (TimeoutError, socket.timeout, WebSocketTimeoutException)
+
+# Once Chrome has answered, and for the windows of a Chrome already started,
+# the connection will be retried for this number of seconds only, see
+# `ChromeCDP._connect_ws()`.
+CONNECT_TIMEOUT = 15
 
 # When its certificate verifier changes, Chrome stops using its open HTTP/2
 # connections and fails their pending requests with this error. The page
@@ -208,13 +214,16 @@ class ChromeCDP(CDPBrowser, ConcurrentBrowser):
         If Chrome has not been started yet, it will be started automatically.
         With `new_window`, the page target will be a new window.
         """
-        # Auto-start Chrome if not running
+        # Only a Chrome that is launched here may take long to answer, see
+        # START_TIMEOUT.
+        launched = self._user_data_dir is None
         self._start_chrome()
 
-        max_retries = 30
+        timeout = START_TIMEOUT if launched else CONNECT_TIMEOUT
+        deadline = time.monotonic() + timeout
         retry_delay = 0.5
 
-        for attempt in range(max_retries):
+        while True:
             try:
                 current_port = self._get_current_port()
                 # Get the browser-level WebSocket URL from /json/version
@@ -224,6 +233,12 @@ class ChromeCDP(CDPBrowser, ConcurrentBrowser):
                 )
                 version_info = response.json()
                 ws_url = version_info['webSocketDebuggerUrl']
+                if launched:
+                    # Chrome has started: the next steps will be retried for
+                    # a short time only.
+                    launched = False
+                    timeout = CONNECT_TIMEOUT
+                    deadline = time.monotonic() + timeout
 
                 # Chrome often returns ws://localhost:...; normalize to IPv4 loopback
                 # to avoid intermittent IPv6 localhost resolution failures on Windows.
@@ -249,22 +264,33 @@ class ChromeCDP(CDPBrowser, ConcurrentBrowser):
                         self._ws = None
                         self._session_id = None
 
-                if attempt < max_retries - 1:
-                    logger.debug(
-                        'CDP connection attempt %d/%d failed: %s. Retrying in %.1fs...',
-                        attempt + 1, max_retries, error, retry_delay,
-                    )
-                    time.sleep(retry_delay)
-                else:
-                    port_description = (
-                        self._current_port
-                        if self._current_port is not None
-                        else 'an automatically assigned port'
-                    )
+                # An exit with code 0 is not a failure: on Windows, the Edge
+                # launcher may exit with code 0 when it hands over to the
+                # browser.
+                if self.proc is not None and self.proc.poll():
                     raise BrowserError(
-                        f'Could not connect to Chrome CDP on port {port_description} '
-                        f'after {max_retries} attempts. Is Chrome running?'
+                        f'The browser exited with code {self.proc.returncode} '
+                        'before html2image could connect to it.'
                     ) from error
+                if time.monotonic() >= deadline:
+                    if self._current_port is None:
+                        message = (
+                            'The browser did not open its remote debugging '
+                            'port'
+                        )
+                    else:
+                        message = (
+                            'Could not connect to the browser on port '
+                            f'{self._current_port}'
+                        )
+                    raise BrowserError(
+                        f'{message} within {timeout} seconds.'
+                    ) from error
+                logger.debug(
+                    'CDP connection attempt failed: %s. Retrying in %.1fs...',
+                    error, retry_delay,
+                )
+                time.sleep(retry_delay)
 
     def _find_browser_pid(self):
         """Return the process ID of the browser, or None if Chrome does not

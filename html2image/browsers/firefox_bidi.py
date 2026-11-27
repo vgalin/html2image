@@ -1,6 +1,7 @@
 from .browser import (
     CONNECTION_ERRORS,
     CONNECTION_LOST,
+    START_TIMEOUT,
     BiDiBrowser,
     ConcurrentBrowser,
     read_message,
@@ -430,10 +431,10 @@ class FirefoxBiDi(BiDiBrowser, ConcurrentBrowser):
         self._start_firefox()
 
         ws_url = f'ws://127.0.0.1:{self._current_port}/session'
-        max_retries = 40
+        deadline = time.monotonic() + START_TIMEOUT
         retry_delay = 0.5
 
-        for attempt in range(max_retries):
+        while True:
             try:
                 # Firefox refuses a connection that sends an Origin header,
                 # unless it was started with --remote-allow-origins.
@@ -447,15 +448,14 @@ class FirefoxBiDi(BiDiBrowser, ConcurrentBrowser):
                         f'Firefox exited with code {self.proc.returncode} '
                         'before accepting the connection.'
                     ) from error
-                if attempt == max_retries - 1:
+                if time.monotonic() >= deadline:
                     raise BrowserError(
-                        'Could not connect to Firefox BiDi on port '
-                        f'{self._current_port} after {max_retries} attempts.'
+                        'Could not connect to Firefox on port '
+                        f'{self._current_port} within {START_TIMEOUT} seconds.'
                     ) from error
                 logger.debug(
-                    'BiDi connection attempt %d/%d failed: %s. '
-                    'Retrying in %.1fs...',
-                    attempt + 1, max_retries, error, retry_delay,
+                    'BiDi connection attempt failed: %s. Retrying in %.1fs...',
+                    error, retry_delay,
                 )
                 time.sleep(retry_delay)
 

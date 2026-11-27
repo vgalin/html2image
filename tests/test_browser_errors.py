@@ -14,7 +14,11 @@ from html2image import (
     PageLoadTimeoutError,
 )
 from html2image.browsers import chrome_cdp, firefox, firefox_bidi
-from html2image.browsers.browser import needs_restart, remove_profile
+from html2image.browsers.browser import (
+    START_TIMEOUT,
+    needs_restart,
+    remove_profile,
+)
 from PIL import Image
 from websocket import (
     WebSocketConnectionClosedException,
@@ -625,8 +629,24 @@ def _fake_start(monkeypatch, browser, outcomes, returncode=None):
 
     monkeypatch.setattr(browser, "_start_firefox", start_firefox)
     monkeypatch.setattr(firefox_bidi, "create_connection", create_connection)
-    monkeypatch.setattr(time, "sleep", lambda seconds: None)
+    _fake_clock(monkeypatch)
     return options
+
+
+def _fake_clock(monkeypatch):
+    """Makes time.sleep() move time.monotonic() forward at once, instead of
+    waiting.
+
+    Returns the list that holds the current time.
+    """
+    now = [0.0]
+
+    def sleep(seconds):
+        now[0] += seconds
+
+    monkeypatch.setattr(time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(time, "sleep", sleep)
+    return now
 
 
 def _refused():
@@ -723,13 +743,126 @@ def test_firefox_that_exited_is_not_waited_for(monkeypatch, bidi_browser):
 
 
 def test_firefox_connection_error_is_kept(monkeypatch, bidi_browser):
-    errors = [_refused() for _ in range(40)]
-    _fake_start(monkeypatch, bidi_browser, list(errors))
+    errors = [_refused() for _ in range(1000)]
+    options = _fake_start(monkeypatch, bidi_browser, list(errors))
 
-    with pytest.raises(BrowserError, match="after 40 attempts") as excinfo:
+    with pytest.raises(
+        BrowserError, match=f"port 1 within {START_TIMEOUT} seconds"
+    ) as excinfo:
         bidi_browser._connect_ws()
 
-    assert excinfo.value.__cause__ is errors[-1]
+    assert excinfo.value.__cause__ is errors[len(options) - 1]
+    # One attempt every half second, from 0 to START_TIMEOUT seconds.
+    assert len(options) == 2 * START_TIMEOUT + 1
+
+
+# Part F: html2image waits for Chrome while it starts, unless it exited.
+
+class FakeVersionAnswer:
+    """The answer of Chrome to /json/version."""
+
+    def json(self):
+        return {"webSocketDebuggerUrl": "ws://127.0.0.1:9222/devtools/browser"}
+
+
+def _fake_chrome_start(
+    monkeypatch, browser, returncode=None, port=None, answer_at=None,
+):
+    """Makes `browser` start a fake Chrome, which exited with `returncode`
+    if it is given. With `port`, Chrome wrote it in its profile. With
+    `answer_at`, Chrome answers /json/version from that time on, but never
+    accepts the WebSocket connection. Otherwise, it never answers.
+
+    Returns the list that holds the current time.
+    """
+    now = _fake_clock(monkeypatch)
+
+    def start_chrome():
+        browser.proc = FakeFirefoxProcess(returncode)
+
+    def get_current_port():
+        if port is None:
+            raise FileNotFoundError("DevToolsActivePort")
+        browser._current_port = port
+        return port
+
+    def get(url, **kwargs):
+        if answer_at is None or now[0] < answer_at:
+            raise chrome_cdp.requests.ConnectTimeout(url)
+        return FakeVersionAnswer()
+
+    def create_connection(url, **kwargs):
+        raise _refused()
+
+    monkeypatch.setattr(browser, "_start_chrome", start_chrome)
+    monkeypatch.setattr(browser, "_get_current_port", get_current_port)
+    monkeypatch.setattr(chrome_cdp.requests, "get", get)
+    monkeypatch.setattr(chrome_cdp, "create_connection", create_connection)
+    return now
+
+
+def test_chrome_that_exited_is_not_waited_for(monkeypatch, cdp_browser):
+    now = _fake_chrome_start(monkeypatch, cdp_browser, returncode=21)
+
+    with pytest.raises(BrowserError, match="exited with code 21") as excinfo:
+        cdp_browser._connect_ws()
+
+    assert now == [0]
+    assert isinstance(excinfo.value.__cause__, FileNotFoundError)
+
+
+@pytest.mark.parametrize("returncode, port, message", [
+    (None, None, "did not open its remote debugging port"),
+    (None, 9222, "on port 9222"),
+    # The launched process handed over to another one, as Edge does on
+    # Windows.
+    (0, None, "did not open its remote debugging port"),
+])
+def test_chrome_is_waited_for_while_it_runs(
+    monkeypatch, cdp_browser, returncode, port, message,
+):
+    now = _fake_chrome_start(monkeypatch, cdp_browser, returncode, port)
+
+    with pytest.raises(
+        BrowserError, match=f"{message} within {START_TIMEOUT} seconds"
+    ) as excinfo:
+        cdp_browser._connect_ws()
+
+    assert START_TIMEOUT <= now[0] < START_TIMEOUT + 1
+    assert excinfo.value.__cause__ is not None
+
+
+def test_chrome_that_answered_is_waited_for_a_short_time(
+    monkeypatch, cdp_browser,
+):
+    # Chrome took 50 seconds to start, then refuses the connection.
+    now = _fake_chrome_start(monkeypatch, cdp_browser, port=9222, answer_at=50)
+
+    with pytest.raises(
+        BrowserError,
+        match=f"on port 9222 within {chrome_cdp.CONNECT_TIMEOUT} seconds",
+    ) as excinfo:
+        cdp_browser._connect_ws()
+
+    assert 50 + chrome_cdp.CONNECT_TIMEOUT <= now[0]
+    assert now[0] < 50 + chrome_cdp.CONNECT_TIMEOUT + 1
+    assert isinstance(excinfo.value.__cause__, ConnectionRefusedError)
+
+
+def test_window_of_a_started_chrome_is_waited_for_a_short_time(
+    monkeypatch, tmp_path, cdp_browser,
+):
+    # Chrome was started, for example by `with`, before a window connects.
+    cdp_browser._user_data_dir = str(tmp_path)
+    now = _fake_chrome_start(monkeypatch, cdp_browser, port=9222)
+
+    with pytest.raises(
+        BrowserError,
+        match=f"on port 9222 within {chrome_cdp.CONNECT_TIMEOUT} seconds",
+    ):
+        cdp_browser._connect_ws(new_window=True)
+
+    assert chrome_cdp.CONNECT_TIMEOUT <= now[0] < chrome_cdp.CONNECT_TIMEOUT + 1
 
 
 # With a browser.
