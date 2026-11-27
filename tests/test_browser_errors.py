@@ -13,7 +13,9 @@ from html2image import (
     PageLoadError,
     PageLoadTimeoutError,
 )
-from html2image.browsers import chrome, chrome_cdp, edge, firefox, firefox_bidi
+from html2image.browsers import (
+    _legacy, chrome, chrome_cdp, edge, firefox, firefox_bidi,
+)
 from html2image.browsers.browser import (
     PAGE_LOAD_TIMEOUT,
     PAGE_LOAD_TIMEOUT_HINT,
@@ -38,6 +40,7 @@ import shutil
 import signal
 import socket
 import subprocess
+import tempfile
 import time
 
 BROWSERS = ["chrome", "edge", "firefox"]
@@ -1075,6 +1078,63 @@ def test_firefox_page_load_timeout_can_be_set(monkeypatch, bidi_browser):
     )
 
 
+# Part F: the legacy browsers, which take one screenshot per command, raise
+# an error when they save no image.
+
+# Edge uses the same code as Chrome, so only Chrome is tested here.
+@pytest.fixture(params=["chrome", "firefox"])
+def legacy_browser(request, monkeypatch):
+    if request.param == "chrome":
+        monkeypatch.setattr(
+            chrome, "_find_chrome", lambda executable: "chrome"
+        )
+        return chrome.ChromeHeadless()
+    monkeypatch.setattr(firefox, "find_firefox", lambda executable: "firefox")
+    return firefox.FirefoxHeadlessScreenshot()
+
+
+def _fake_legacy_run(monkeypatch, error=None):
+    """Replaces the browser with one that saves no image, or raises `error`."""
+    def fake_run(command, **kwargs):
+        if error:
+            raise error(command, kwargs["timeout"])
+        return subprocess.CompletedProcess(command, 0)
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+
+
+def test_legacy_browser_that_saves_no_image(
+    monkeypatch, tmp_path, legacy_browser,
+):
+    _fake_legacy_run(monkeypatch)
+
+    with pytest.raises(BrowserError, match="exited without saving") as excinfo:
+        legacy_browser.screenshot("http://127.0.0.1:1/", str(tmp_path))
+
+    assert excinfo.type is BrowserError
+
+
+def test_legacy_image_of_an_earlier_screenshot_is_removed(
+    monkeypatch, tmp_path, legacy_browser,
+):
+    (tmp_path / "screenshot.png").write_bytes(b"earlier image")
+    _fake_legacy_run(monkeypatch)
+
+    with pytest.raises(BrowserError, match="exited without saving"):
+        legacy_browser.screenshot("http://127.0.0.1:1/", str(tmp_path))
+
+    assert not (tmp_path / "screenshot.png").exists()
+
+
+def test_legacy_browser_that_does_not_exit(
+    monkeypatch, tmp_path, legacy_browser,
+):
+    _fake_legacy_run(monkeypatch, error=subprocess.TimeoutExpired)
+
+    with pytest.raises(BrowserTimeoutError, match="was stopped"):
+        legacy_browser.screenshot("http://127.0.0.1:1/", str(tmp_path))
+
+
 # With a browser.
 
 def _make_hti(browser, tmp_path):
@@ -1229,3 +1289,40 @@ def test_profile_is_removed_after_closing(tmp_path, browser):
         profile_dir = hti.browser._user_data_dir
 
     assert not os.path.exists(profile_dir)
+
+
+LEGACY_BROWSERS = ["chrome-headless", "edge-headless", "firefox-headless"]
+
+
+@pytest.mark.parametrize("browser", LEGACY_BROWSERS)
+def test_legacy_unreachable_page_is_browser_error(
+    monkeypatch, tmp_path, browser, closed_port_url,
+):
+    # Firefox will not exit when the page cannot be reached: a shorter
+    # timeout will keep the test fast.
+    monkeypatch.setattr(_legacy, "SCREENSHOT_TIMEOUT", 10)
+    hti = _make_hti(browser, tmp_path)
+
+    with pytest.raises(BrowserError):
+        hti.screenshot(url=closed_port_url, save_as="unreachable.png")
+
+    assert not (tmp_path / "unreachable.png").exists()
+
+
+@pytest.mark.parametrize("browser", LEGACY_BROWSERS)
+def test_legacy_browser_is_stopped_after_the_timeout(
+    monkeypatch, tmp_path, browser, unresponsive_url,
+):
+    monkeypatch.setattr(_legacy, "SCREENSHOT_TIMEOUT", 5)
+    # The profile of Firefox will be created in this folder.
+    temp_dir = tmp_path / "temp"
+    temp_dir.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(temp_dir))
+    hti = _make_hti(browser, tmp_path)
+
+    start = time.monotonic()
+    with pytest.raises(BrowserTimeoutError, match="within 5 seconds"):
+        hti.screenshot(url=unresponsive_url, save_as="unresponsive.png")
+
+    assert time.monotonic() - start < 15
+    assert not any(temp_dir.iterdir())

@@ -162,11 +162,13 @@ def test_allow_scripts_to_read_files_flag_cli(
     monkeypatch, tmp_path, browser, allowed
 ):
     commands = []
+
+    def fake_run(command, **kwargs):
+        commands.append(command)
+        (tmp_path / "screenshot.png").touch()
+
     hti = Html2Image(browser=browser, allow_scripts_to_read_files=allowed)
-    monkeypatch.setattr(
-        chromium.subprocess, "run",
-        lambda command, **kwargs: commands.append(command),
-    )
+    monkeypatch.setattr(chromium.subprocess, "run", fake_run)
     hti.browser.screenshot("about:blank", str(tmp_path))
 
     assert ("--allow-file-access-from-files" in commands[0]) is allowed

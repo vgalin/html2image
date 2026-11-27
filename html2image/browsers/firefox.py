@@ -1,11 +1,10 @@
-from .browser import Browser
+from .browser import Browser, remove_profile
+from ._legacy import run_screenshot
 from .search_utils import find_firefox
-from ..exceptions import BrowserError
 
 import logging
 import os
 from pathlib import Path
-import shutil
 import subprocess
 import tempfile
 
@@ -119,15 +118,9 @@ class FirefoxHeadlessScreenshot(Browser):
                 popen_kwargs['stdout'] = subprocess.DEVNULL
                 popen_kwargs['stderr'] = subprocess.DEVNULL
 
-            subprocess.run(command, check=False, **popen_kwargs)
-
-            if not os.path.isfile(output_full_path):
-                raise BrowserError(
-                    f'Firefox --screenshot did not produce {output_full_path!r}. '
-                    'Note: JPEG output is not supported; only PNG files are produced.'
-                )
+            run_screenshot(command, output_full_path, **popen_kwargs)
         finally:
-            shutil.rmtree(profile_dir, ignore_errors=True)
+            remove_profile(profile_dir)
 
     def __enter__(self):
         return self

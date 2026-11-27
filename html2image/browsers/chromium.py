@@ -1,4 +1,5 @@
 from .browser import Browser
+from ._legacy import run_screenshot
 
 import os
 import subprocess
@@ -94,10 +95,11 @@ class ChromiumHeadless(Browser):
         if self.use_new_headless is not None:
             headless_mode += '=new' if self.use_new_headless else '=old'
 
+        output_file_path = os.path.join(output_path, output_file)
         command = [
             f'{self.executable}',
             f'{headless_mode}',
-            f'--screenshot={os.path.join(output_path, output_file)}',
+            f'--screenshot={output_file_path}',
             f'--window-size={size[0]},{size[1]}',
             *self.flags,
         ]
@@ -108,7 +110,9 @@ class ChromiumHeadless(Browser):
         if self.print_command:
             print(' '.join(command))
 
-        subprocess.run(command, **self._subprocess_run_kwargs)
+        run_screenshot(
+            command, output_file_path, **self._subprocess_run_kwargs
+        )
     
     @property
     def disable_logging(self):
