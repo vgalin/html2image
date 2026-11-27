@@ -1,5 +1,5 @@
 from .browser import Browser, remove_profile
-from ._legacy import run_screenshot
+from ._legacy import run_screenshot, temporary_path
 from .search_utils import find_firefox
 
 import logging
@@ -95,6 +95,7 @@ class FirefoxHeadlessScreenshot(Browser):
                 encoding='utf-8',
             )
             output_full_path = os.path.join(output_path, output_file)
+            temp_full_path = temporary_path(output_full_path)
             command = [
                 str(self.executable),
                 '--headless',
@@ -102,7 +103,7 @@ class FirefoxHeadlessScreenshot(Browser):
                 '--new-instance',
                 '--profile', profile_dir,
                 f'--window-size={width},{height}',
-                f'--screenshot={output_full_path}',
+                f'--screenshot={temp_full_path}',
                 target_url,
                 *self.flags,
             ]
@@ -118,7 +119,9 @@ class FirefoxHeadlessScreenshot(Browser):
                 popen_kwargs['stdout'] = subprocess.DEVNULL
                 popen_kwargs['stderr'] = subprocess.DEVNULL
 
-            run_screenshot(command, output_full_path, **popen_kwargs)
+            run_screenshot(
+                command, temp_full_path, output_full_path, **popen_kwargs
+            )
         finally:
             remove_profile(profile_dir)
 

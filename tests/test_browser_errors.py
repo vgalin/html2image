@@ -542,7 +542,7 @@ def test_firefox_headless_is_not_started_again_by_windows(
         profile_dir = command[command.index("--profile") + 1]
         with open(os.path.join(profile_dir, "user.js"), encoding="utf-8") as f:
             prefs.append(f.read())
-        (tmp_path / "screenshot.png").touch()
+        _save_screenshot(command)
 
     monkeypatch.setattr(firefox.subprocess, "run", fake_run)
     firefox.FirefoxHeadlessScreenshot().screenshot("about:blank", str(tmp_path))
@@ -1093,46 +1093,57 @@ def legacy_browser(request, monkeypatch):
     return firefox.FirefoxHeadlessScreenshot()
 
 
-def _fake_legacy_run(monkeypatch, error=None):
-    """Replaces the browser with one that saves no image, or raises `error`."""
+def _save_screenshot(command, image=b"image"):
+    """Saves `image` where the legacy browser run by `command` would."""
+    [option] = [arg for arg in command if arg.startswith("--screenshot=")]
+    with open(option[len("--screenshot="):], "wb") as f:
+        f.write(image)
+
+
+def _fake_legacy_run(monkeypatch, saves=False, timeout=False):
+    """Replaces the browser with a fake one. If `saves`, it saves an image.
+    If `timeout`, it then does not exit in time."""
     def fake_run(command, **kwargs):
-        if error:
-            raise error(command, kwargs["timeout"])
+        if saves:
+            _save_screenshot(command, b"new image")
+        if timeout:
+            raise subprocess.TimeoutExpired(command, kwargs["timeout"])
         return subprocess.CompletedProcess(command, 0)
 
     monkeypatch.setattr(subprocess, "run", fake_run)
 
 
-def test_legacy_browser_that_saves_no_image(
-    monkeypatch, tmp_path, legacy_browser,
-):
-    _fake_legacy_run(monkeypatch)
-
-    with pytest.raises(BrowserError, match="exited without saving") as excinfo:
-        legacy_browser.screenshot("http://127.0.0.1:1/", str(tmp_path))
-
-    assert excinfo.type is BrowserError
-
-
-def test_legacy_image_of_an_earlier_screenshot_is_removed(
+def test_legacy_image_replaces_the_earlier_one(
     monkeypatch, tmp_path, legacy_browser,
 ):
     (tmp_path / "screenshot.png").write_bytes(b"earlier image")
-    _fake_legacy_run(monkeypatch)
+    _fake_legacy_run(monkeypatch, saves=True)
 
-    with pytest.raises(BrowserError, match="exited without saving"):
-        legacy_browser.screenshot("http://127.0.0.1:1/", str(tmp_path))
+    legacy_browser.screenshot("about:blank", str(tmp_path))
 
-    assert not (tmp_path / "screenshot.png").exists()
+    assert os.listdir(tmp_path) == ["screenshot.png"]
+    assert (tmp_path / "screenshot.png").read_bytes() == b"new image"
 
 
-def test_legacy_browser_that_does_not_exit(
-    monkeypatch, tmp_path, legacy_browser,
+@pytest.mark.parametrize("saves, timeout, error, message", [
+    (False, False, BrowserError, "exited without saving"),
+    (False, True, BrowserTimeoutError, "was stopped"),
+    # The browser is stopped after it started saving the image.
+    (True, True, BrowserTimeoutError, "was stopped"),
+])
+def test_legacy_failure_keeps_the_earlier_image(
+    monkeypatch, tmp_path, legacy_browser, saves, timeout, error, message,
 ):
-    _fake_legacy_run(monkeypatch, error=subprocess.TimeoutExpired)
+    (tmp_path / "screenshot.png").write_bytes(b"earlier image")
+    _fake_legacy_run(monkeypatch, saves=saves, timeout=timeout)
 
-    with pytest.raises(BrowserTimeoutError, match="was stopped"):
+    with pytest.raises(error, match=message) as excinfo:
         legacy_browser.screenshot("http://127.0.0.1:1/", str(tmp_path))
+
+    assert excinfo.type is error
+    assert "screenshot.png'" in str(excinfo.value)
+    assert os.listdir(tmp_path) == ["screenshot.png"]
+    assert (tmp_path / "screenshot.png").read_bytes() == b"earlier image"
 
 
 # With a browser.
@@ -1306,7 +1317,7 @@ def test_legacy_unreachable_page_is_browser_error(
     with pytest.raises(BrowserError):
         hti.screenshot(url=closed_port_url, save_as="unreachable.png")
 
-    assert not (tmp_path / "unreachable.png").exists()
+    assert os.listdir(tmp_path) == []
 
 
 @pytest.mark.parametrize("browser", LEGACY_BROWSERS)
@@ -1325,4 +1336,5 @@ def test_legacy_browser_is_stopped_after_the_timeout(
         hti.screenshot(url=unresponsive_url, save_as="unresponsive.png")
 
     assert time.monotonic() - start < 15
+    assert os.listdir(tmp_path) == ["temp"]
     assert not any(temp_dir.iterdir())

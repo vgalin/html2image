@@ -1,5 +1,5 @@
 from .browser import Browser
-from ._legacy import run_screenshot
+from ._legacy import run_screenshot, temporary_path
 
 import os
 import subprocess
@@ -96,10 +96,11 @@ class ChromiumHeadless(Browser):
             headless_mode += '=new' if self.use_new_headless else '=old'
 
         output_file_path = os.path.join(output_path, output_file)
+        temp_file_path = temporary_path(output_file_path)
         command = [
             f'{self.executable}',
             f'{headless_mode}',
-            f'--screenshot={output_file_path}',
+            f'--screenshot={temp_file_path}',
             f'--window-size={size[0]},{size[1]}',
             *self.flags,
         ]
@@ -111,7 +112,8 @@ class ChromiumHeadless(Browser):
             print(' '.join(command))
 
         run_screenshot(
-            command, output_file_path, **self._subprocess_run_kwargs
+            command, temp_file_path, output_file_path,
+            **self._subprocess_run_kwargs,
         )
     
     @property
