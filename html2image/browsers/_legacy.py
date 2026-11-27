@@ -19,7 +19,7 @@ def run_screenshot(command, output_file, **run_kwargs):
     ------
     - `BrowserTimeoutError`
         + If the browser does not exit within `SCREENSHOT_TIMEOUT`
-          seconds. It is then stopped.
+          seconds. It will then be stopped.
     - `BrowserError`
         + If the browser exits without saving `output_file`.
     """
