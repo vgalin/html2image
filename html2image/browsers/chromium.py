@@ -113,6 +113,7 @@ class ChromiumHeadless(Browser):
 
         run_screenshot(
             command, temp_file_path, output_file_path,
+            timeout=self.start_timeout + self.page_load_timeout,
             **self._subprocess_run_kwargs,
         )
     

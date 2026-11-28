@@ -120,7 +120,9 @@ class FirefoxHeadlessScreenshot(Browser):
                 popen_kwargs['stderr'] = subprocess.DEVNULL
 
             run_screenshot(
-                command, temp_full_path, output_full_path, **popen_kwargs
+                command, temp_full_path, output_full_path,
+                timeout=self.start_timeout + self.page_load_timeout,
+                **popen_kwargs,
             )
         finally:
             remove_profile(profile_dir)

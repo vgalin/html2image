@@ -221,8 +221,13 @@ class Html2Image():
             + Must be greater than 0 and at most 86400 seconds (one day).
               An invalid value, as an argument or in the variable, will
               raise `ValueError` when `Html2Image` is created.
-            + The legacy 'chrome-headless', 'edge-headless' and
-              'firefox-headless' browsers will not use it.
+            + With the legacy 'chrome-headless', 'edge-headless' and
+              'firefox-headless' browsers, which start the browser and
+              load the page in a single command, the sum of
+              `browser_start_timeout` and `page_load_timeout` will be the
+              longest wait for each image. If a screenshot takes longer,
+              the browser will be stopped and html2image will raise
+              `BrowserTimeoutError`.
             + Default is 120 seconds.
 
         - `page_load_timeout` : int or float, optional
@@ -236,8 +241,13 @@ class Html2Image():
             + Must be greater than 0 and at most 86400 seconds (one day).
               An invalid value, as an argument or in the variable, will
               raise `ValueError` when `Html2Image` is created.
-            + The legacy 'chrome-headless', 'edge-headless' and
-              'firefox-headless' browsers will not use it.
+            + With the legacy 'chrome-headless', 'edge-headless' and
+              'firefox-headless' browsers, which start the browser and
+              load the page in a single command, the sum of
+              `browser_start_timeout` and `page_load_timeout` will be the
+              longest wait for each image. If a screenshot takes longer,
+              the browser will be stopped and html2image will raise
+              `BrowserTimeoutError`.
             + Default is 30 seconds.
 
         Raises

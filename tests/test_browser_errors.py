@@ -13,9 +13,7 @@ from html2image import (
     PageLoadError,
     PageLoadTimeoutError,
 )
-from html2image.browsers import (
-    _legacy, chrome, chrome_cdp, edge, firefox, firefox_bidi,
-)
+from html2image.browsers import chrome, chrome_cdp, edge, firefox, firefox_bidi
 from html2image.browsers.browser import (
     PAGE_LOAD_TIMEOUT,
     PAGE_LOAD_TIMEOUT_HINT,
@@ -1102,8 +1100,15 @@ def _save_screenshot(command, image=b"image"):
 
 def _fake_legacy_run(monkeypatch, saves=False, timeout=False):
     """Replaces the browser with a fake one. If `saves`, it saves an image.
-    If `timeout`, it then does not exit in time."""
+    If `timeout`, it does not exit in time, after saving if `saves`.
+
+    Returns a list that will receive each timeout given to the fake
+    browser.
+    """
+    timeouts = []
+
     def fake_run(command, **kwargs):
+        timeouts.append(kwargs["timeout"])
         if saves:
             _save_screenshot(command, b"new image")
         if timeout:
@@ -1111,6 +1116,7 @@ def _fake_legacy_run(monkeypatch, saves=False, timeout=False):
         return subprocess.CompletedProcess(command, 0)
 
     monkeypatch.setattr(subprocess, "run", fake_run)
+    return timeouts
 
 
 def test_legacy_image_replaces_the_earlier_one(
@@ -1146,15 +1152,33 @@ def test_legacy_failure_keeps_the_earlier_image(
     assert (tmp_path / "screenshot.png").read_bytes() == b"earlier image"
 
 
+def test_legacy_timeout_is_the_sum_of_the_timeouts(
+    monkeypatch, tmp_path, legacy_browser,
+):
+    legacy_browser.start_timeout = 7
+    legacy_browser.page_load_timeout = 8.5
+    timeouts = _fake_legacy_run(monkeypatch, timeout=True)
+
+    with pytest.raises(BrowserTimeoutError) as excinfo:
+        legacy_browser.screenshot("http://127.0.0.1:1/", str(tmp_path))
+
+    assert timeouts == [15.5]
+    message = str(excinfo.value)
+    assert "within 15.5 seconds" in message
+    assert START_TIMEOUT_HINT in message
+    assert PAGE_LOAD_TIMEOUT_HINT in message
+
+
 # With a browser.
 
-def _make_hti(browser, tmp_path):
+def _make_hti(browser, tmp_path, **options):
     try:
         return Html2Image(
             browser=browser,
             output_path=str(tmp_path),
             size=(320, 240),
             disable_logging=True,
+            **options,
         )
     except FileNotFoundError:
         pytest.skip(f"'{browser}' executable not found on this machine")
@@ -1307,12 +1331,13 @@ LEGACY_BROWSERS = ["chrome-headless", "edge-headless", "firefox-headless"]
 
 @pytest.mark.parametrize("browser", LEGACY_BROWSERS)
 def test_legacy_unreachable_page_is_browser_error(
-    monkeypatch, tmp_path, browser, closed_port_url,
+    tmp_path, browser, closed_port_url,
 ):
-    # Firefox will not exit when the page cannot be reached: a shorter
-    # timeout will keep the test fast.
-    monkeypatch.setattr(_legacy, "SCREENSHOT_TIMEOUT", 10)
-    hti = _make_hti(browser, tmp_path)
+    # Firefox will not exit when the page cannot be reached: shorter
+    # timeouts will keep the test fast.
+    hti = _make_hti(
+        browser, tmp_path, browser_start_timeout=5, page_load_timeout=5,
+    )
 
     with pytest.raises(BrowserError):
         hti.screenshot(url=closed_port_url, save_as="unreachable.png")
@@ -1324,12 +1349,13 @@ def test_legacy_unreachable_page_is_browser_error(
 def test_legacy_browser_is_stopped_after_the_timeout(
     monkeypatch, tmp_path, browser, unresponsive_url,
 ):
-    monkeypatch.setattr(_legacy, "SCREENSHOT_TIMEOUT", 5)
     # The profile of Firefox will be created in this folder.
     temp_dir = tmp_path / "temp"
     temp_dir.mkdir()
     monkeypatch.setattr(tempfile, "tempdir", str(temp_dir))
-    hti = _make_hti(browser, tmp_path)
+    hti = _make_hti(
+        browser, tmp_path, browser_start_timeout=3, page_load_timeout=2,
+    )
 
     start = time.monotonic()
     with pytest.raises(BrowserTimeoutError, match="within 5 seconds"):
