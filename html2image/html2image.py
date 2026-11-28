@@ -221,8 +221,13 @@ class Html2Image():
             + Must be greater than 0 and at most 86400 seconds (one day).
               An invalid value, as an argument or in the variable, will
               raise `ValueError` when `Html2Image` is created.
-            + The legacy 'chrome-headless', 'edge-headless' and
-              'firefox-headless' browsers will not use it.
+            + With the legacy 'chrome-headless', 'edge-headless' and
+              'firefox-headless' browsers, which start the browser and
+              load the page in a single command, the sum of
+              `browser_start_timeout` and `page_load_timeout` will be the
+              longest wait for each image. If a screenshot takes longer,
+              the browser will be stopped and html2image will raise
+              `BrowserTimeoutError`.
             + Default is 120 seconds.
 
         - `page_load_timeout` : int or float, optional
@@ -236,8 +241,13 @@ class Html2Image():
             + Must be greater than 0 and at most 86400 seconds (one day).
               An invalid value, as an argument or in the variable, will
               raise `ValueError` when `Html2Image` is created.
-            + The legacy 'chrome-headless', 'edge-headless' and
-              'firefox-headless' browsers will not use it.
+            + With the legacy 'chrome-headless', 'edge-headless' and
+              'firefox-headless' browsers, which start the browser and
+              load the page in a single command, the sum of
+              `browser_start_timeout` and `page_load_timeout` will be the
+              longest wait for each image. If a screenshot takes longer,
+              the browser will be stopped and html2image will raise
+              `BrowserTimeoutError`.
             + Default is 30 seconds.
 
         Raises
@@ -1084,6 +1094,21 @@ class Html2Image():
             + `full_page_max_pixels`, or than a JPEG image can be (65,500
             + pixels in width or in height). The other images will be
             + saved first.
+        - `BrowserError`
+            + If the browser cannot start, reports an error or is lost.
+            + With 'chrome-headless', 'edge-headless' or
+            + 'firefox-headless', if the browser exits without saving an
+            + image, for example when Chrome or Edge cannot reach the
+            + page. An earlier image with the same name will be left as
+            + it was.
+        - `BrowserTimeoutError`
+            + If the browser does not answer in time.
+            + With 'chrome-headless', 'edge-headless' or
+            + 'firefox-headless', if the browser has not exited within
+            + the sum of `browser_start_timeout` and `page_load_timeout`,
+            + for example when Firefox cannot reach the page. The
+            + browser will then be stopped, and an earlier image with the
+            + same name will be left as it was.
         - `Html2ImageError`
             + With `full_page=True`, if `pyvips` could not join the
             + screenshots of a page.

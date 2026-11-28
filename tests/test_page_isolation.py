@@ -17,6 +17,7 @@ from html2image.browsers import chrome_cdp, chromium, firefox_bidi
 from concurrent.futures import ThreadPoolExecutor
 from PIL import Image
 from test_concurrency import _pages
+from test_main import _save_screenshot
 from test_own_browser import (
     BLUE, GREEN, LEAVE_STATE, RED, SHOW_STATE, STATES, _page_of_color,
     found_state,
@@ -377,10 +378,12 @@ def test_legacy_browser_takes_each_screenshot_alone(
     monkeypatch, tmp_path, capsys
 ):
     commands = []
-    monkeypatch.setattr(
-        chromium.subprocess, "run",
-        lambda command, **options: commands.append(command),
-    )
+
+    def fake_run(command, **options):
+        commands.append(command)
+        _save_screenshot(command)
+
+    monkeypatch.setattr(chromium.subprocess, "run", fake_run)
     try:
         hti = Html2Image(
             browser="chrome-headless", output_path=str(tmp_path),

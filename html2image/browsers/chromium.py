@@ -1,4 +1,5 @@
 from .browser import Browser
+from ._legacy import run_screenshot, temporary_path
 
 import os
 import subprocess
@@ -70,6 +71,13 @@ class ChromiumHeadless(Browser):
             - `ValueError`
                 + If the value of `size` is incorrect.
                 + If `input` is empty or starts with "-".
+            - `BrowserError`
+                + If the browser exits without saving the screenshot.
+            - `BrowserTimeoutError`
+                + If the browser has not exited within the sum of
+                + `start_timeout` and `page_load_timeout`
+                + (`browser_start_timeout` and `page_load_timeout` in
+                + `Html2Image`). The browser will then be stopped.
         """
 
         if not input:
@@ -94,10 +102,12 @@ class ChromiumHeadless(Browser):
         if self.use_new_headless is not None:
             headless_mode += '=new' if self.use_new_headless else '=old'
 
+        output_file_path = os.path.join(output_path, output_file)
+        temp_file_path = temporary_path(output_file_path)
         command = [
             f'{self.executable}',
             f'{headless_mode}',
-            f'--screenshot={os.path.join(output_path, output_file)}',
+            f'--screenshot={temp_file_path}',
             f'--window-size={size[0]},{size[1]}',
             *self.flags,
         ]
@@ -108,7 +118,11 @@ class ChromiumHeadless(Browser):
         if self.print_command:
             print(' '.join(command))
 
-        subprocess.run(command, **self._subprocess_run_kwargs)
+        run_screenshot(
+            command, temp_file_path, output_file_path,
+            timeout=self.start_timeout + self.page_load_timeout,
+            **self._subprocess_run_kwargs,
+        )
     
     @property
     def disable_logging(self):

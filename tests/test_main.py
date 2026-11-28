@@ -156,17 +156,26 @@ def test_skia_graphite_disabled_on_windows(
     assert commands[0].count("--disable-skia-graphite") == expected
 
 
+def _save_screenshot(command):
+    """Creates an empty file where the legacy browser run by `command`
+    would save its image."""
+    [option] = [arg for arg in command if arg.startswith("--screenshot=")]
+    Path(option[len("--screenshot="):]).touch()
+
+
 @pytest.mark.parametrize("browser", ["chrome-headless", "edge-headless"])
 @pytest.mark.parametrize("allowed", [False, True])
 def test_allow_scripts_to_read_files_flag_cli(
     monkeypatch, tmp_path, browser, allowed
 ):
     commands = []
+
+    def fake_run(command, **kwargs):
+        commands.append(command)
+        _save_screenshot(command)
+
     hti = Html2Image(browser=browser, allow_scripts_to_read_files=allowed)
-    monkeypatch.setattr(
-        chromium.subprocess, "run",
-        lambda command, **kwargs: commands.append(command),
-    )
+    monkeypatch.setattr(chromium.subprocess, "run", fake_run)
     hti.browser.screenshot("about:blank", str(tmp_path))
 
     assert ("--allow-file-access-from-files" in commands[0]) is allowed
@@ -207,7 +216,7 @@ def test_allow_scripts_to_read_files_pref_firefox_headless(
 
     def fake_run(command, **kwargs):
         prefs.append(_read_profile_prefs(command))
-        (tmp_path / "screenshot.png").touch()
+        _save_screenshot(command)
 
     hti = Html2Image(
         browser="firefox-headless", allow_scripts_to_read_files=allowed

@@ -1,11 +1,10 @@
-from .browser import Browser
+from .browser import Browser, remove_profile
+from ._legacy import run_screenshot, temporary_path
 from .search_utils import find_firefox
-from ..exceptions import BrowserError
 
 import logging
 import os
 from pathlib import Path
-import shutil
 import subprocess
 import tempfile
 
@@ -63,7 +62,21 @@ class FirefoxHeadlessScreenshot(Browser):
         output_file='screenshot.png',
         size=(1920, 1080),
     ):
-        """Take a screenshot using Firefox's --screenshot CLI flag."""
+        """Take a screenshot using Firefox's --screenshot CLI flag.
+
+        Raises
+        ------
+        - `ValueError`
+            + If `input` starts with "-", or if `output_file` ends with
+            + .jpg or .jpeg.
+        - `BrowserError`
+            + If the browser exits without saving the screenshot.
+        - `BrowserTimeoutError`
+            + If the browser has not exited within the sum of
+            + `start_timeout` and `page_load_timeout`
+            + (`browser_start_timeout` and `page_load_timeout` in
+            + `Html2Image`). The browser will then be stopped.
+        """
         width, height = size if size else (1920, 1080)
 
         if input.lstrip().startswith('-'):
@@ -96,6 +109,7 @@ class FirefoxHeadlessScreenshot(Browser):
                 encoding='utf-8',
             )
             output_full_path = os.path.join(output_path, output_file)
+            temp_full_path = temporary_path(output_full_path)
             command = [
                 str(self.executable),
                 '--headless',
@@ -103,7 +117,7 @@ class FirefoxHeadlessScreenshot(Browser):
                 '--new-instance',
                 '--profile', profile_dir,
                 f'--window-size={width},{height}',
-                f'--screenshot={output_full_path}',
+                f'--screenshot={temp_full_path}',
                 target_url,
                 *self.flags,
             ]
@@ -119,15 +133,13 @@ class FirefoxHeadlessScreenshot(Browser):
                 popen_kwargs['stdout'] = subprocess.DEVNULL
                 popen_kwargs['stderr'] = subprocess.DEVNULL
 
-            subprocess.run(command, check=False, **popen_kwargs)
-
-            if not os.path.isfile(output_full_path):
-                raise BrowserError(
-                    f'Firefox --screenshot did not produce {output_full_path!r}. '
-                    'Note: JPEG output is not supported; only PNG files are produced.'
-                )
+            run_screenshot(
+                command, temp_full_path, output_full_path,
+                timeout=self.start_timeout + self.page_load_timeout,
+                **popen_kwargs,
+            )
         finally:
-            shutil.rmtree(profile_dir, ignore_errors=True)
+            remove_profile(profile_dir)
 
     def __enter__(self):
         return self
