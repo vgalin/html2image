@@ -13,8 +13,15 @@ from html2image import (
     PageLoadError,
     PageLoadTimeoutError,
 )
-from html2image.browsers import chrome_cdp, firefox, firefox_bidi
-from html2image.browsers.browser import needs_restart, remove_profile
+from html2image.browsers import chrome, chrome_cdp, edge, firefox, firefox_bidi
+from html2image.browsers.browser import (
+    PAGE_LOAD_TIMEOUT,
+    PAGE_LOAD_TIMEOUT_HINT,
+    START_TIMEOUT,
+    START_TIMEOUT_HINT,
+    needs_restart,
+    remove_profile,
+)
 from PIL import Image
 from websocket import (
     WebSocketConnectionClosedException,
@@ -23,8 +30,10 @@ from websocket import (
 
 import base64
 import json
+import math
 import os
 import pytest
+import re
 import shutil
 import signal
 import socket
@@ -228,7 +237,8 @@ def test_cdp_navigation_timeout_message(cdp_browser):
         cdp_browser._wait_for_navigation_complete(1, timeout=0.2)
 
     assert str(excinfo.value) == (
-        "Timed out after 0.2s waiting for page navigation."
+        "The page did not finish loading within 0.2 seconds. "
+        + PAGE_LOAD_TIMEOUT_HINT
     )
 
 
@@ -625,8 +635,24 @@ def _fake_start(monkeypatch, browser, outcomes, returncode=None):
 
     monkeypatch.setattr(browser, "_start_firefox", start_firefox)
     monkeypatch.setattr(firefox_bidi, "create_connection", create_connection)
-    monkeypatch.setattr(time, "sleep", lambda seconds: None)
+    _fake_clock(monkeypatch)
     return options
+
+
+def _fake_clock(monkeypatch):
+    """Makes time.sleep() move time.monotonic() forward at once, instead of
+    waiting.
+
+    Returns the list that holds the current time.
+    """
+    now = [0.0]
+
+    def sleep(seconds):
+        now[0] += seconds
+
+    monkeypatch.setattr(time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(time, "sleep", sleep)
+    return now
 
 
 def _refused():
@@ -723,13 +749,330 @@ def test_firefox_that_exited_is_not_waited_for(monkeypatch, bidi_browser):
 
 
 def test_firefox_connection_error_is_kept(monkeypatch, bidi_browser):
-    errors = [_refused() for _ in range(40)]
-    _fake_start(monkeypatch, bidi_browser, list(errors))
+    errors = [_refused() for _ in range(1000)]
+    options = _fake_start(monkeypatch, bidi_browser, list(errors))
 
-    with pytest.raises(BrowserError, match="after 40 attempts") as excinfo:
+    with pytest.raises(
+        BrowserTimeoutError, match=f"port 1 within {START_TIMEOUT} seconds"
+    ) as excinfo:
         bidi_browser._connect_ws()
 
-    assert excinfo.value.__cause__ is errors[-1]
+    assert excinfo.value.__cause__ is errors[len(options) - 1]
+    # One attempt every half second, from 0 to START_TIMEOUT seconds.
+    assert len(options) == 2 * START_TIMEOUT + 1
+
+
+# Part F: html2image waits for Chrome while it starts, unless it exited.
+
+class FakeVersionAnswer:
+    """The answer of Chrome to /json/version."""
+
+    def json(self):
+        return {"webSocketDebuggerUrl": "ws://127.0.0.1:9222/devtools/browser"}
+
+
+def _fake_chrome_start(
+    monkeypatch, browser, returncode=None, port=None, answer_at=None,
+):
+    """Makes `browser` start a fake Chrome, which exited with `returncode`
+    if it is given. With `port`, Chrome wrote it in its profile. With
+    `answer_at`, Chrome answers /json/version from that time on, but never
+    accepts the WebSocket connection. Otherwise, it never answers.
+
+    Returns the list that holds the current time.
+    """
+    now = _fake_clock(monkeypatch)
+
+    def start_chrome():
+        # As the real method, which does nothing if Chrome was started.
+        if browser._user_data_dir is None:
+            browser._user_data_dir = "profile"
+            browser.proc = FakeFirefoxProcess(returncode)
+
+    def get_current_port():
+        if port is None:
+            raise FileNotFoundError("DevToolsActivePort")
+        browser._current_port = port
+        return port
+
+    def get(url, **kwargs):
+        if answer_at is None or now[0] < answer_at:
+            raise chrome_cdp.requests.ConnectTimeout(url)
+        return FakeVersionAnswer()
+
+    def create_connection(url, **kwargs):
+        raise _refused()
+
+    monkeypatch.setattr(browser, "_start_chrome", start_chrome)
+    monkeypatch.setattr(browser, "_get_current_port", get_current_port)
+    monkeypatch.setattr(chrome_cdp.requests, "get", get)
+    monkeypatch.setattr(chrome_cdp, "create_connection", create_connection)
+    return now
+
+
+def test_chrome_that_exited_is_not_waited_for(monkeypatch, cdp_browser):
+    now = _fake_chrome_start(monkeypatch, cdp_browser, returncode=21)
+
+    with pytest.raises(BrowserError, match="exited with code 21") as excinfo:
+        cdp_browser._connect_ws()
+
+    assert not isinstance(excinfo.value, BrowserTimeoutError)
+    assert now == [0]
+    assert isinstance(excinfo.value.__cause__, FileNotFoundError)
+
+
+@pytest.mark.parametrize("returncode, port, message", [
+    (None, None, "did not open its remote debugging port"),
+    (None, 9222, "on port 9222"),
+    # The launched process handed over to another one, as Edge does on
+    # Windows.
+    (0, None, "did not open its remote debugging port"),
+])
+def test_chrome_is_waited_for_while_it_runs(
+    monkeypatch, cdp_browser, returncode, port, message,
+):
+    now = _fake_chrome_start(monkeypatch, cdp_browser, returncode, port)
+
+    with pytest.raises(
+        BrowserTimeoutError, match=f"{message} within {START_TIMEOUT} seconds"
+    ) as excinfo:
+        cdp_browser._connect_ws()
+
+    assert START_TIMEOUT <= now[0] < START_TIMEOUT + 1
+    assert excinfo.value.__cause__ is not None
+    assert str(excinfo.value).endswith(START_TIMEOUT_HINT)
+
+
+def test_chrome_started_by_with_is_waited_for(monkeypatch, cdp_browser):
+    now = _fake_chrome_start(monkeypatch, cdp_browser)
+    monkeypatch.setattr(cdp_browser, "_stop_chrome", lambda: None)
+
+    with pytest.raises(
+        BrowserTimeoutError, match=f"within {START_TIMEOUT} seconds"
+    ) as excinfo:
+        cdp_browser.__enter__()
+
+    assert START_TIMEOUT <= now[0] < START_TIMEOUT + 1
+    assert str(excinfo.value).endswith(START_TIMEOUT_HINT)
+
+
+def test_chrome_that_answered_is_waited_for_a_short_time(
+    monkeypatch, cdp_browser,
+):
+    # Chrome took 50 seconds to start, then refuses the connection.
+    now = _fake_chrome_start(monkeypatch, cdp_browser, port=9222, answer_at=50)
+
+    with pytest.raises(
+        BrowserTimeoutError,
+        match=f"on port 9222 within {chrome_cdp.CONNECT_TIMEOUT} seconds",
+    ) as excinfo:
+        cdp_browser._connect_ws()
+
+    assert 50 + chrome_cdp.CONNECT_TIMEOUT <= now[0]
+    assert now[0] < 50 + chrome_cdp.CONNECT_TIMEOUT + 1
+    assert isinstance(excinfo.value.__cause__, ConnectionRefusedError)
+
+
+def test_window_of_a_started_chrome_is_waited_for_a_short_time(
+    monkeypatch, tmp_path, cdp_browser,
+):
+    # Chrome was started, for example by `with`, before a window connects.
+    cdp_browser._user_data_dir = str(tmp_path)
+    now = _fake_chrome_start(monkeypatch, cdp_browser, port=9222)
+
+    with pytest.raises(
+        BrowserTimeoutError,
+        match=f"on port 9222 within {chrome_cdp.CONNECT_TIMEOUT} seconds",
+    ):
+        cdp_browser._connect_ws(new_window=True)
+
+    assert chrome_cdp.CONNECT_TIMEOUT <= now[0] < chrome_cdp.CONNECT_TIMEOUT + 1
+
+
+# Part G: the longest waits for the browser to start and for a page to
+# load can be set with an option or an environment variable.
+
+TIMEOUT_OPTIONS = [
+    ("browser_start_timeout", "HTML2IMAGE_BROWSER_START_TIMEOUT",
+     "start_timeout", START_TIMEOUT),
+    ("page_load_timeout", "HTML2IMAGE_PAGE_LOAD_TIMEOUT",
+     "page_load_timeout", PAGE_LOAD_TIMEOUT),
+]
+
+
+@pytest.fixture
+def no_timeout_variables(monkeypatch):
+    monkeypatch.setattr(chrome_cdp, "find_chrome", lambda executable: "chrome")
+    for _, variable, _, _ in TIMEOUT_OPTIONS:
+        monkeypatch.delenv(variable, raising=False)
+
+
+@pytest.mark.parametrize("option, variable, attribute, default",
+                         TIMEOUT_OPTIONS)
+@pytest.mark.parametrize("given, value, expected", [
+    (None, None, "default"),
+    (None, "45", 45),
+    (None, "2.5", 2.5),
+    (10, "45", 10),
+    (0.5, None, 0.5),
+])
+def test_timeout_option_comes_from_the_argument_then_the_variable(
+    monkeypatch, no_timeout_variables, option, variable, attribute, default,
+    given, value, expected,
+):
+    if value is not None:
+        monkeypatch.setenv(variable, value)
+
+    hti = Html2Image(**{option: given})
+
+    if expected == "default":
+        expected = default
+    assert getattr(hti.browser, attribute) == expected
+
+
+@pytest.mark.parametrize("browser, module, finder", [
+    ("chrome-headless", chrome, "_find_chrome"),
+    ("edge-headless", edge, "_find_edge"),
+    ("firefox-headless", firefox, "find_firefox"),
+])
+def test_legacy_browsers_get_the_timeouts(
+    monkeypatch, no_timeout_variables, browser, module, finder,
+):
+    monkeypatch.setattr(module, finder, lambda executable: "browser")
+
+    hti = Html2Image(
+        browser=browser, browser_start_timeout=7, page_load_timeout=8,
+    )
+
+    assert hti.browser.start_timeout == 7
+    assert hti.browser.page_load_timeout == 8
+
+
+@pytest.mark.parametrize("option, variable, attribute, default",
+                         TIMEOUT_OPTIONS)
+@pytest.mark.parametrize(
+    "value", [0, -1, "10", True, math.inf, math.nan, 86401, 1e9],
+)
+def test_invalid_timeout_option(
+    no_timeout_variables, option, variable, attribute, default, value,
+):
+    with pytest.raises(ValueError, match=(
+        f"^{option} must be a number of seconds greater than 0 and at "
+        f"most 86400 \\(one day\\), got {re.escape(repr(value))}"
+    )):
+        Html2Image(**{option: value})
+
+
+@pytest.mark.parametrize("option, variable, attribute, default",
+                         TIMEOUT_OPTIONS)
+@pytest.mark.parametrize("value", ["0", "-5", "abc", "inf", "nan", "86401"])
+def test_invalid_timeout_variable(
+    monkeypatch, no_timeout_variables, option, variable, attribute, default,
+    value,
+):
+    monkeypatch.setenv(variable, value)
+
+    with pytest.raises(ValueError, match=(
+        f"^{variable} must be a number of seconds greater than 0 and at "
+        f"most 86400 \\(one day\\), got {re.escape(repr(value))}"
+    )):
+        Html2Image()
+
+
+@pytest.mark.parametrize("option, variable, attribute, default",
+                         TIMEOUT_OPTIONS)
+def test_empty_timeout_variable_is_not_set(
+    monkeypatch, no_timeout_variables, option, variable, attribute, default,
+):
+    # A CI often empties a variable to unset it.
+    monkeypatch.setenv(variable, "")
+
+    hti = Html2Image()
+
+    assert getattr(hti.browser, attribute) == default
+
+
+def test_highest_timeout_is_one_day(no_timeout_variables):
+    hti = Html2Image(browser_start_timeout=86400, page_load_timeout=86400)
+
+    assert hti.browser.start_timeout == hti.browser.page_load_timeout == 86400
+
+
+def test_chrome_start_timeout_can_be_set(monkeypatch, cdp_browser):
+    cdp_browser.start_timeout = 5
+    now = _fake_chrome_start(monkeypatch, cdp_browser)
+
+    with pytest.raises(BrowserTimeoutError, match="within 5 seconds") as excinfo:
+        cdp_browser._connect_ws()
+
+    assert 5 <= now[0] < 6
+    assert str(excinfo.value).endswith(START_TIMEOUT_HINT)
+
+
+def test_chrome_wait_after_its_answer_cannot_be_set(monkeypatch, cdp_browser):
+    # The 15 seconds after Chrome answered do not depend on start_timeout,
+    # so the error does not tell to change it.
+    cdp_browser.start_timeout = 5
+    _fake_chrome_start(monkeypatch, cdp_browser, port=9222, answer_at=0)
+
+    with pytest.raises(BrowserTimeoutError) as excinfo:
+        cdp_browser._connect_ws()
+
+    assert str(excinfo.value) == (
+        "Could not connect to the browser on port 9222 within "
+        f"{chrome_cdp.CONNECT_TIMEOUT} seconds."
+    )
+
+
+def test_firefox_start_timeout_can_be_set(monkeypatch, bidi_browser):
+    bidi_browser.start_timeout = 5
+    errors = [_refused() for _ in range(100)]
+    options = _fake_start(monkeypatch, bidi_browser, list(errors))
+
+    with pytest.raises(BrowserTimeoutError, match="within 5 seconds") as excinfo:
+        bidi_browser._connect_ws()
+
+    assert len(options) == 2 * 5 + 1
+    assert str(excinfo.value).endswith(START_TIMEOUT_HINT)
+
+
+def test_chrome_page_load_timeout_can_be_set(monkeypatch, cdp_browser):
+    cdp_browser.page_load_timeout = 7
+    cdp_browser._ws = FakeWebSocket()
+    timeouts = []
+
+    def wait_for_navigation(nav_id, timeout):
+        timeouts.append(timeout)
+        return {"result": {}}
+
+    monkeypatch.setattr(
+        cdp_browser, "_wait_for_navigation_complete", wait_for_navigation
+    )
+
+    cdp_browser._navigate("http://127.0.0.1:1/")
+
+    assert timeouts == [7]
+
+
+def test_firefox_page_load_timeout_can_be_set(monkeypatch, bidi_browser):
+    bidi_browser.page_load_timeout = 7
+    bidi_browser._ws = FakeWebSocket()
+    timeouts = []
+
+    def recv_until(predicate, timeout):
+        timeouts.append(timeout)
+        raise BrowserTimeoutError(f"Timed out after {timeout}s")
+
+    monkeypatch.setattr(bidi_browser, "_bidi_recv_until", recv_until)
+
+    with pytest.raises(PageLoadTimeoutError) as excinfo:
+        bidi_browser._navigate("http://127.0.0.1:1/")
+
+    assert timeouts == [7]
+    assert str(excinfo.value) == (
+        "The page did not finish loading within 7 seconds. "
+        f"{PAGE_LOAD_TIMEOUT_HINT}"
+    )
 
 
 # With a browser.

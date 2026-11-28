@@ -10,6 +10,7 @@ from html2image import (
     CaptureTooLargeError,
 )
 from html2image.browsers import chrome_cdp, firefox_bidi
+from html2image.browsers.browser import PAGE_LOAD_TIMEOUT_HINT
 from websocket import WebSocketTimeoutException
 
 import json
@@ -214,7 +215,10 @@ def test_bidi_navigation_timeout_is_page_load_timeout(bidi_browser):
         bidi_browser._navigate("http://127.0.0.1:1/")
 
     assert not isinstance(excinfo.value, BrowserError)
-    assert str(excinfo.value) == "Timed out after 30s waiting for BiDi message"
+    assert str(excinfo.value) == (
+        "The page did not finish loading within 30 seconds. "
+        + PAGE_LOAD_TIMEOUT_HINT
+    )
 
 
 def test_bidi_error_outside_navigation_is_browser_error(bidi_browser):

@@ -1104,17 +1104,11 @@ def test_cdp_lost_page_raises_immediately():
 # starts it again: it keeps its own browser.
 @pytest.mark.usefixtures("own_browser")
 def test_cdp_session_recovers_after_navigation_timeout(
-    monkeypatch, unresponsive_url, output_path
+    unresponsive_url, output_path
 ):
     hti = Html2Image(
-        browser="chrome", output_path=output_path, disable_logging=True
-    )
-
-    wait_for_navigation = hti.browser._wait_for_navigation_complete
-    monkeypatch.setattr(
-        hti.browser,
-        "_wait_for_navigation_complete",
-        lambda nav_id: wait_for_navigation(nav_id, timeout=2),
+        browser="chrome", output_path=output_path, disable_logging=True,
+        page_load_timeout=2,
     )
 
     with hti:

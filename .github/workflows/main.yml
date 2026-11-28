@@ -66,9 +66,9 @@ jobs:
         if: runner.os == 'Linux'
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
-      # The first start of a browser on a fresh runner takes from 10 seconds to
-      # more than a minute, the following ones half a second. Starting each
-      # browser once keeps that delay out of the tests.
+      # The first start of a browser on a fresh runner can be much slower than
+      # the following ones, which take half a second. Starting each browser
+      # once keeps that delay out of the tests.
       - name: Warm up the browsers
         if: runner.os == 'Linux'
         run: |

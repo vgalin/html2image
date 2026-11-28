@@ -1,8 +1,8 @@
 """Start Chrome, Edge and Firefox once each, before the tests.
 
 Each browser is found the same way as in the tests. On a new machine, the
-first start of a browser can take more than a minute, and later starts
-about half a second. Starting each browser here keeps that delay out of the
+first start of a browser can be much slower than the later starts, which
+take about half a second. Starting each browser here keeps that delay out of the
 tests (see .github/workflows/main.yml).
 
 Each browser saves a screenshot of a blank page, in a new temporary
