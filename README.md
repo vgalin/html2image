@@ -620,7 +620,7 @@ A URL that starts a download will raise `PageLoadError`, and the file will not b
 
 Wrong arguments still raise the usual built-in exceptions: `ValueError` for an invalid or unsupported parameter, `FileNotFoundError` for a missing input file. `Html2ImageError` does not cover them.
 
-The legacy `chrome-headless`, `edge-headless` and `firefox-headless` browsers cannot tell whether a page loaded: they never raise `PageLoadError`.
+The legacy `chrome-headless`, `edge-headless` and `firefox-headless` browsers cannot tell whether a page loaded: they never raise `PageLoadError`, and an error page sent by the server, such as a 404 page, will be saved like any other page. If the browser exits without saving an image, for example when Chrome or Edge cannot reach the page, `BrowserError` will be raised. If the browser has not exited after `browser_start_timeout` plus `page_load_timeout`, 150 seconds by default, the browser will be stopped and `BrowserTimeoutError` will be raised. This will happen, for example, when Firefox cannot reach the page. In both cases, an image saved earlier under the same name will be left as it was.
 
 ## Using the CLI
 HTML2image comes with a Command Line Interface which you can use to generate screenshots from files and URLs on the go. You can call it by typing `hti` or `html2image` into a terminal.

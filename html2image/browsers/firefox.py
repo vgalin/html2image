@@ -62,7 +62,21 @@ class FirefoxHeadlessScreenshot(Browser):
         output_file='screenshot.png',
         size=(1920, 1080),
     ):
-        """Take a screenshot using Firefox's --screenshot CLI flag."""
+        """Take a screenshot using Firefox's --screenshot CLI flag.
+
+        Raises
+        ------
+        - `ValueError`
+            + If `input` starts with "-", or if `output_file` ends with
+            + .jpg or .jpeg.
+        - `BrowserError`
+            + If the browser exits without saving the screenshot.
+        - `BrowserTimeoutError`
+            + If the browser has not exited within the sum of
+            + `start_timeout` and `page_load_timeout`
+            + (`browser_start_timeout` and `page_load_timeout` in
+            + `Html2Image`). The browser will then be stopped.
+        """
         width, height = size if size else (1920, 1080)
 
         if input.lstrip().startswith('-'):

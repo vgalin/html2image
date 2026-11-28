@@ -71,6 +71,13 @@ class ChromiumHeadless(Browser):
             - `ValueError`
                 + If the value of `size` is incorrect.
                 + If `input` is empty or starts with "-".
+            - `BrowserError`
+                + If the browser exits without saving the screenshot.
+            - `BrowserTimeoutError`
+                + If the browser has not exited within the sum of
+                + `start_timeout` and `page_load_timeout`
+                + (`browser_start_timeout` and `page_load_timeout` in
+                + `Html2Image`). The browser will then be stopped.
         """
 
         if not input:

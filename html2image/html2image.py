@@ -1094,6 +1094,21 @@ class Html2Image():
             + `full_page_max_pixels`, or than a JPEG image can be (65,500
             + pixels in width or in height). The other images will be
             + saved first.
+        - `BrowserError`
+            + If the browser cannot start, reports an error or is lost.
+            + With 'chrome-headless', 'edge-headless' or
+            + 'firefox-headless', if the browser exits without saving an
+            + image, for example when Chrome or Edge cannot reach the
+            + page. An earlier image with the same name will be left as
+            + it was.
+        - `BrowserTimeoutError`
+            + If the browser does not answer in time.
+            + With 'chrome-headless', 'edge-headless' or
+            + 'firefox-headless', if the browser has not exited within
+            + the sum of `browser_start_timeout` and `page_load_timeout`,
+            + for example when Firefox cannot reach the page. The
+            + browser will then be stopped, and an earlier image with the
+            + same name will be left as it was.
         - `Html2ImageError`
             + With `full_page=True`, if `pyvips` could not join the
             + screenshots of a page.
