@@ -1,7 +1,8 @@
 from .browser import (
     CONNECTION_ERRORS,
     CONNECTION_LOST,
-    START_TIMEOUT,
+    PAGE_LOAD_TIMEOUT_HINT,
+    START_TIMEOUT_HINT,
     BiDiBrowser,
     ConcurrentBrowser,
     read_message,
@@ -410,8 +411,10 @@ class FirefoxBiDi(BiDiBrowser, ConcurrentBrowser):
         try:
             self._start_session(SESSION_TIMEOUT)
         except BrowserTimeoutError:
-            if self._session_id is not None:
-                # Firefox started, and is only slow.
+            if self._ws is None or self._session_id is not None:
+                # Firefox did not accept the connection in time, or it gave
+                # its session and is only slow. Another start would take as
+                # long.
                 raise
             logger.debug(
                 'Firefox did not finish starting. Starting it again.',
@@ -431,7 +434,7 @@ class FirefoxBiDi(BiDiBrowser, ConcurrentBrowser):
         self._start_firefox()
 
         ws_url = f'ws://127.0.0.1:{self._current_port}/session'
-        deadline = time.monotonic() + START_TIMEOUT
+        deadline = time.monotonic() + self.start_timeout
         retry_delay = 0.5
 
         while True:
@@ -449,9 +452,10 @@ class FirefoxBiDi(BiDiBrowser, ConcurrentBrowser):
                         'before accepting the connection.'
                     ) from error
                 if time.monotonic() >= deadline:
-                    raise BrowserError(
+                    raise BrowserTimeoutError(
                         'Could not connect to Firefox on port '
-                        f'{self._current_port} within {START_TIMEOUT} seconds.'
+                        f'{self._current_port} within '
+                        f'{self.start_timeout:g} seconds. {START_TIMEOUT_HINT}'
                     ) from error
                 logger.debug(
                     'BiDi connection attempt failed: %s. Retrying in %.1fs...',
@@ -676,10 +680,14 @@ class FirefoxBiDi(BiDiBrowser, ConcurrentBrowser):
             )
             try:
                 message = self._bidi_recv_until(
-                    answer_to(message_id), timeout=BIDI_TIMEOUT
+                    answer_to(message_id), timeout=self.page_load_timeout
                 )
             except BrowserTimeoutError as error:
-                raise PageLoadTimeoutError(str(error)) from error
+                raise PageLoadTimeoutError(
+                    'The page did not finish loading within '
+                    f'{self.page_load_timeout:g} seconds. '
+                    f'{PAGE_LOAD_TIMEOUT_HINT}'
+                ) from error
             if message.get('type') == 'error' or 'error' in message:
                 raise PageLoadError(
                     f'BiDi error for id={message_id}: {message}'

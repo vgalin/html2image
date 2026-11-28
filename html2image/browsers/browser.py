@@ -26,10 +26,27 @@ CONNECTION_ERRORS = (OSError, WebSocketException)
 
 CONNECTION_LOST = 'The connection to the browser was lost.'
 
-# The longest wait, in seconds, for a browser that was just launched, until
-# html2image can connect to it. The first start on a new machine can take
-# more than a minute. If the browser exits with an error, the wait will stop.
+# The default longest wait, in seconds, for a browser that was just
+# launched, until html2image can connect to it. The first start on a new
+# machine can be much slower than the next ones. If the browser exits with
+# an error, the wait will stop.
 START_TIMEOUT = 120
+
+# The default longest wait, in seconds, for a page to load.
+PAGE_LOAD_TIMEOUT = 30
+
+# Added to the errors raised when one of these waits is over.
+START_TIMEOUT_HINT = (
+    'If the browser is slow to start on this machine, pass a higher '
+    'browser_start_timeout to Html2Image(), or set the '
+    'HTML2IMAGE_BROWSER_START_TIMEOUT environment variable (the hti command '
+    'reads it too).'
+)
+PAGE_LOAD_TIMEOUT_HINT = (
+    'If the page is slow to load, pass a higher page_load_timeout to '
+    'Html2Image(), or set the HTML2IMAGE_PAGE_LOAD_TIMEOUT environment '
+    'variable (the hti command reads it too).'
+)
 
 
 def read_message(raw):
@@ -87,6 +104,11 @@ def remove_profile(path, timeout=5):
 
 class Browser(ABC):
     """Abstract class representing a web browser."""
+
+    # The longest waits, in seconds, for the browser to start and for a
+    # page to load. Html2Image sets them from its options.
+    start_timeout = START_TIMEOUT
+    page_load_timeout = PAGE_LOAD_TIMEOUT
 
     def __init__(self, flags, disable_logging):
         pass

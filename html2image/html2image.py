@@ -21,6 +21,7 @@ from typing import List
 from html2image.browsers import chrome, chrome_cdp, edge, edge_cdp, firefox, firefox_bidi
 from html2image.browsers import _page_fit_common as page_fit
 from html2image.browsers.browser import (
+    PAGE_LOAD_TIMEOUT, START_TIMEOUT,
     Browser, CDPBrowser, BiDiBrowser, ConcurrentBrowser,
 )
 from html2image.exceptions import CaptureTooLargeError, ElementNotFoundError
@@ -77,6 +78,44 @@ _shared_file_lock = threading.Lock()
 
 # Paths of the temporary files of the pages being captured, in lower case.
 _temp_files_in_use = set()
+
+
+# The highest value of a timeout option, in seconds: one day. Much higher
+# values would be refused by the sockets on Windows.
+MAX_TIMEOUT = 24 * 60 * 60
+
+
+def _timeout_option(name, value, env_var, default):
+    """Return the timeout option `name`, in seconds: `value` if it is not
+    None, otherwise the value of the environment variable `env_var` if it
+    is not empty, otherwise `default`.
+
+    Raise `ValueError` if it is not a number greater than 0 and at most
+    `MAX_TIMEOUT`.
+    """
+    if value is not None:
+        source, given = name, value
+    elif os.environ.get(env_var):
+        source, given = env_var, os.environ[env_var]
+        try:
+            value = float(given)
+        except ValueError:
+            value = None
+        else:
+            if value.is_integer():
+                value = int(value)
+    else:
+        return default
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, (int, float))
+        or not 0 < value <= MAX_TIMEOUT
+    ):
+        raise ValueError(
+            f'{source} must be a number of seconds greater than 0 and at '
+            f'most {MAX_TIMEOUT} (one day), got {given!r}.'
+        )
+    return value
 
 
 class Html2Image():
@@ -167,6 +206,40 @@ class Html2Image():
               will raise `BrowserError` instead.
             + Default is True.
 
+        - `browser_start_timeout` : int or float, optional
+            + Longest wait, in seconds, for a browser started by html2image
+              to accept the connection. If it takes longer, html2image will
+              raise `BrowserTimeoutError`. The first start of a browser on
+              a new machine can be much slower than the next ones. If the
+              browser that html2image launched exits with an error code
+              before accepting the connection, html2image will raise
+              `BrowserError` without waiting.
+            + The steps after the connection will keep their own limits.
+            + If not given, the value of the
+              ``HTML2IMAGE_BROWSER_START_TIMEOUT`` environment variable
+              will be used, if it is set and not empty.
+            + Must be greater than 0 and at most 86400 seconds (one day).
+              An invalid value, as an argument or in the variable, will
+              raise `ValueError` when `Html2Image` is created.
+            + The legacy 'chrome-headless', 'edge-headless' and
+              'firefox-headless' browsers will not use it.
+            + Default is 120 seconds.
+
+        - `page_load_timeout` : int or float, optional
+            + Longest wait, in seconds, for a page to finish loading. If it
+              takes longer, html2image will raise `PageLoadTimeoutError`.
+              Taking the screenshot or making the PDF will keep its own
+              limits.
+            + If not given, the value of the
+              ``HTML2IMAGE_PAGE_LOAD_TIMEOUT`` environment variable will be
+              used, if it is set and not empty.
+            + Must be greater than 0 and at most 86400 seconds (one day).
+              An invalid value, as an argument or in the variable, will
+              raise `ValueError` when `Html2Image` is created.
+            + The legacy 'chrome-headless', 'edge-headless' and
+              'firefox-headless' browsers will not use it.
+            + Default is 30 seconds.
+
         Raises
         ------
         - `FileNotFoundError`
@@ -190,6 +263,8 @@ class Html2Image():
         add_doctype=True,
         max_concurrency=1,
         isolate_pages=True,
+        browser_start_timeout=None,
+        page_load_timeout=None,
     ):
 
         if browser.lower() not in browser_map:
@@ -205,6 +280,15 @@ class Html2Image():
         self.browser: Browser = None
 
         browser_class = browser_map[browser.lower()]
+
+        start_timeout = _timeout_option(
+            'browser_start_timeout', browser_start_timeout,
+            'HTML2IMAGE_BROWSER_START_TIMEOUT', START_TIMEOUT,
+        )
+        page_load_timeout = _timeout_option(
+            'page_load_timeout', page_load_timeout,
+            'HTML2IMAGE_PAGE_LOAD_TIMEOUT', PAGE_LOAD_TIMEOUT,
+        )
 
         if max_concurrency != 1 and not issubclass(
             browser_class, ConcurrentBrowser
@@ -257,6 +341,10 @@ class Html2Image():
                 disable_logging=disable_logging,
                 allow_scripts_to_read_files=allow_scripts_to_read_files,
             )
+
+        # All the browsers get both, the legacy ones included.
+        self.browser.start_timeout = start_timeout
+        self.browser.page_load_timeout = page_load_timeout
 
     @property
     def temp_path(self):

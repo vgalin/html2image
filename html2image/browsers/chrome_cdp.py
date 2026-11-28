@@ -1,7 +1,8 @@
 from .browser import (
     CONNECTION_ERRORS,
     CONNECTION_LOST,
-    START_TIMEOUT,
+    PAGE_LOAD_TIMEOUT_HINT,
+    START_TIMEOUT_HINT,
     CDPBrowser,
     ConcurrentBrowser,
     read_message,
@@ -215,11 +216,11 @@ class ChromeCDP(CDPBrowser, ConcurrentBrowser):
         With `new_window`, the page target will be a new window.
         """
         # Only a Chrome that is launched here may take long to answer, see
-        # START_TIMEOUT.
+        # `start_timeout`.
         launched = self._user_data_dir is None
         self._start_chrome()
 
-        timeout = START_TIMEOUT if launched else CONNECT_TIMEOUT
+        timeout = self.start_timeout if launched else CONNECT_TIMEOUT
         deadline = time.monotonic() + timeout
         retry_delay = 0.5
 
@@ -283,9 +284,10 @@ class ChromeCDP(CDPBrowser, ConcurrentBrowser):
                             'Could not connect to the browser on port '
                             f'{self._current_port}'
                         )
-                    raise BrowserError(
-                        f'{message} within {timeout} seconds.'
-                    ) from error
+                    message = f'{message} within {timeout:g} seconds.'
+                    if launched:
+                        message = f'{message} {START_TIMEOUT_HINT}'
+                    raise BrowserTimeoutError(message) from error
                 logger.debug(
                     'CDP connection attempt failed: %s. Retrying in %.1fs...',
                     error, retry_delay,
@@ -628,7 +630,8 @@ class ChromeCDP(CDPBrowser, ConcurrentBrowser):
             self.ws.settimeout(None)
 
         raise PageLoadTimeoutError(
-            f'Timed out after {timeout}s waiting for page navigation.'
+            f'The page did not finish loading within {timeout:g} seconds. '
+            f'{PAGE_LOAD_TIMEOUT_HINT}'
         )
 
     def _navigate(self, url):
@@ -640,7 +643,9 @@ class ChromeCDP(CDPBrowser, ConcurrentBrowser):
         """
         nav_id = self.cdp_send('Page.navigate', url=url)
         logger.debug('Waiting for navigation and load events...')
-        nav_result = self._wait_for_navigation_complete(nav_id)
+        nav_result = self._wait_for_navigation_complete(
+            nav_id, timeout=self.page_load_timeout
+        )
         return (
             nav_result.get('result', {}).get('errorText')
             or nav_result.get('error', {}).get('message')

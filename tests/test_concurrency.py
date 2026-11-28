@@ -9,6 +9,7 @@ from html2image import (
     Html2Image, BrowserError, PageLoadError, PageLoadTimeoutError,
 )
 from html2image.browsers import chrome_cdp, firefox_bidi
+from html2image.browsers.browser import PAGE_LOAD_TIMEOUT
 from concurrent.futures import ThreadPoolExecutor
 from PIL import Image
 from websocket import WebSocketConnectionClosedException, create_connection
@@ -118,7 +119,7 @@ CAPTURES = {
 }
 
 
-def _make_hti(browser, tmp_path, max_concurrency=MAX_CONCURRENCY):
+def _make_hti(browser, tmp_path, max_concurrency=MAX_CONCURRENCY, **options):
     try:
         return Html2Image(
             browser=browser,
@@ -127,6 +128,7 @@ def _make_hti(browser, tmp_path, max_concurrency=MAX_CONCURRENCY):
             size=SIZE,
             disable_logging=True,
             max_concurrency=max_concurrency,
+            **options,
         )
     except FileNotFoundError:
         pytest.skip(f"'{browser}' executable not found on this machine")
@@ -256,18 +258,13 @@ def test_every_window_draws_its_page(tmp_path, browser, monkeypatch):
 
 
 @pytest.mark.parametrize("browser", ["chrome", "firefox"])
-def test_blocked_window_is_replaced(monkeypatch, tmp_path, browser):
+def test_blocked_window_is_replaced(tmp_path, browser):
     # The blocked page will not load within this time.
-    wait_for_navigation = chrome_cdp.ChromeCDP._wait_for_navigation_complete
-    monkeypatch.setattr(
-        chrome_cdp.ChromeCDP, "_wait_for_navigation_complete",
-        lambda self, nav_id: wait_for_navigation(self, nav_id, timeout=6),
-    )
-    monkeypatch.setattr(firefox_bidi, "BIDI_TIMEOUT", 6)
-    hti = _make_hti(browser, tmp_path)
+    hti = _make_hti(browser, tmp_path, page_load_timeout=6)
 
     with hti:
         pid = _pid(hti)
+        started = time.monotonic()
         blocked = _Call(
             hti.screenshot, html_str=BLOCKED_PAGE, save_as="blocked.png"
         )
@@ -279,6 +276,8 @@ def test_blocked_window_is_replaced(monkeypatch, tmp_path, browser):
 
         blocked.join()
         assert isinstance(blocked.error, PageLoadTimeoutError)
+        # The window was given 6 seconds, not the default 30.
+        assert time.monotonic() - started < PAGE_LOAD_TIMEOUT
         _wait_until(lambda: not _loaded(hti, "blocked"))
         assert len(_pages(hti)) == MAX_CONCURRENCY
 
