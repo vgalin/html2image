@@ -918,3 +918,36 @@ def test_exit_returns_while_firefox_is_silent(monkeypatch, tmp_path):
         capture.join(5)
         assert isinstance(capture.error, BrowserError)
     assert not profile.exists()
+
+
+class _LostFirefoxConnection(FakeFirefoxConnection):
+    """The connection to a Firefox that stopped. Its abort() fails as with
+    websocket-client 1.9.0 and older, when the thread that reads is closing
+    the socket."""
+
+    def abort(self):
+        raise OSError(9, "Bad file descriptor")
+
+    def shutdown(self):
+        pass
+
+
+def test_exit_after_firefox_stopped(monkeypatch, tmp_path):
+    monkeypatch.setattr(firefox_bidi, "find_firefox", lambda executable: "f")
+    browser = firefox_bidi.FirefoxBiDi(max_concurrency=2, disable_logging=True)
+    profile = tmp_path / "profile"
+    profile.mkdir()
+    firefox = _LostFirefoxConnection()
+    browser.proc = _ExitedProcess()
+    browser._profile_dir = str(profile)
+    browser._connection = firefox_bidi._SharedConnection(firefox)
+    browser._ws = browser._connection.channel()
+    browser._windows = []
+    # Firefox stopped. Once the thread that reads has stopped too, sending
+    # browser.close will fail at once, instead of waiting for an answer.
+    firefox.close()
+    _wait_until(lambda: browser._connection._closed)
+
+    browser.__exit__()
+
+    assert not profile.exists()

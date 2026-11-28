@@ -144,7 +144,14 @@ class _SharedConnection:
         # The thread that reads is woken up first. The close() of the
         # connection would wait for it, forever if Firefox stopped
         # answering.
-        self._ws.abort()
+        try:
+            self._ws.abort()
+        except OSError:
+            # With websocket-client 1.9.0 and older, abort() fails when that
+            # thread is closing the socket itself, after Firefox stopped
+            # abruptly. The socket is then already closed, and that thread
+            # no longer waits.
+            pass
         self._ws.shutdown()
 
 
