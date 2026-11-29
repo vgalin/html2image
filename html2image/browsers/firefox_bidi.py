@@ -485,21 +485,28 @@ class FirefoxBiDi(BiDiBrowser, ConcurrentBrowser):
 
         # Firefox 144 and later report when a URL starts a download, see
         # `_navigate()`. Older versions answer that this event is not valid.
-        # A Firefox that does not answer in time is only slow: its timeout
-        # will be raised, as for the other commands.
         subscribe_id = self._bidi_send(
             'session.subscribe',
             events=[DOWNLOAD_EVENT],
         )
-        response = self._bidi_recv_until(
-            lambda m: m if m.get('id') == subscribe_id else None,
-        )
-        self._downloads_reported = 'error' not in response
-        if not self._downloads_reported:
-            logger.debug(
-                'Firefox refused to report downloads: %s: %s',
-                response['error'], response.get('message'),
+        try:
+            response = self._bidi_recv_until(
+                lambda m: m if m.get('id') == subscribe_id else None,
+                timeout=10,
             )
+        except BrowserTimeoutError:
+            # Firefox is only slow, and is taken for one that reports
+            # downloads. If it does not, this will only cost one more
+            # command after each page.
+            logger.debug('Firefox did not answer session.subscribe in time.')
+            self._downloads_reported = True
+        else:
+            self._downloads_reported = 'error' not in response
+            if not self._downloads_reported:
+                logger.debug(
+                    'Firefox refused to report downloads: %s: %s',
+                    response['error'], response.get('message'),
+                )
 
         contexts = self._get_tree()
         if contexts:

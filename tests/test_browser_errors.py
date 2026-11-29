@@ -768,17 +768,32 @@ def test_firefox_that_does_not_finish_starting_is_started_again(
     assert stops == [1]
 
 
-@pytest.mark.parametrize("command", [
-    "session.subscribe", "browsingContext.getTree",
-])
-def test_firefox_that_gave_a_session_is_not_started_again(
-    monkeypatch, bidi_browser, command,
+def test_firefox_slow_to_answer_the_download_event_is_used(
+    monkeypatch, bidi_browser,
 ):
-    # Firefox started: it is only slow, and another one would be as slow.
     # A slow answer to session.subscribe is not a refusal of the event.
     options = _fake_start(
         monkeypatch, bidi_browser,
-        [FakeFirefox(unanswered={command}), FakeFirefox()],
+        [FakeFirefox(unanswered={"session.subscribe"}), FakeFirefox()],
+    )
+    stops = []
+    monkeypatch.setattr(bidi_browser, "__exit__", lambda: stops.append(1))
+
+    bidi_browser._connect_ws()
+
+    assert bidi_browser._context_id == "tab"
+    assert bidi_browser._downloads_reported is True
+    assert len(options) == 1
+    assert stops == []
+
+
+def test_firefox_that_gave_a_session_is_not_started_again(
+    monkeypatch, bidi_browser,
+):
+    # Firefox started: it is only slow, and another one would be as slow.
+    options = _fake_start(
+        monkeypatch, bidi_browser,
+        [FakeFirefox(unanswered={"browsingContext.getTree"}), FakeFirefox()],
     )
     stops = []
     monkeypatch.setattr(bidi_browser, "__exit__", lambda: stops.append(1))
