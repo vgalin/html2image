@@ -243,6 +243,57 @@ def test_cdp_navigation_timeout_message(cdp_browser):
     )
 
 
+DIALOG = {
+    "method": "Page.javascriptDialogOpening",
+    "sessionId": "page",
+    "params": {"type": "confirm", "message": "Continue?"},
+}
+
+
+def test_cdp_dialog_is_closed(cdp_browser):
+    cdp_browser._session_id = "page"
+    ws = cdp_browser._ws = FakeWebSocket([
+        DIALOG,
+        # The dialog was already closed, for example by a navigation.
+        {"id": 0, "sessionId": "page", "error": {
+            "code": -32602, "message": "No dialog is showing",
+        }},
+        {"id": 1, "sessionId": "page", "result": {"done": True}},
+    ])
+    sent = []
+    ws.send = lambda payload: sent.append(json.loads(payload))
+
+    assert cdp_browser._wait_for_result(1, timeout=1)["result"] == {
+        "done": True,
+    }
+    assert sent == [{
+        "id": 0,
+        "method": "Page.handleJavaScriptDialog",
+        "params": {"accept": False},
+        "sessionId": "page",
+    }]
+
+
+def test_cdp_dialogs_without_end_time_out(cdp_browser):
+    cdp_browser._session_id = "page"
+    ws = cdp_browser._ws = FakeWebSocket()
+    # The page opens its dialog again as soon as it is closed, for 2
+    # seconds.
+    end = time.monotonic() + 2
+
+    def recv():
+        if time.monotonic() > end:
+            raise WebSocketTimeoutException()
+        time.sleep(0.01)
+        return json.dumps(DIALOG)
+
+    ws.recv = recv
+
+    with pytest.raises(BrowserTimeoutError):
+        cdp_browser._wait_for_result(1, timeout=0.2)
+    assert time.monotonic() < end
+
+
 # Part B: a lost connection to the browser is a BrowserError.
 
 @pytest.mark.parametrize("error", LOST_CONNECTION_ERRORS)
