@@ -30,6 +30,7 @@ from websocket import (
 
 import base64
 import json
+import logging
 import math
 import os
 import pytest
@@ -706,6 +707,25 @@ def test_firefox_is_connected_to_once_it_listens(monkeypatch, bidi_browser):
     ]
     assert bidi_browser._session_id == "session"
     assert bidi_browser._context_id == "tab"
+    assert bidi_browser._downloads_reported is True
+
+
+def test_firefox_that_refuses_the_download_event_is_used(
+    monkeypatch, bidi_browser, caplog,
+):
+    # Firefox 143 and older answer that the event is not valid.
+    _fake_start(
+        monkeypatch, bidi_browser,
+        [FakeFirefox(errors={"session.subscribe": "invalid argument"})],
+    )
+
+    with caplog.at_level(logging.DEBUG, logger=firefox_bidi.__name__):
+        bidi_browser._connect_ws()
+
+    assert bidi_browser._context_id == "tab"
+    assert bidi_browser._downloads_reported is False
+    assert "refused to report downloads" in caplog.text
+    assert "invalid argument" in caplog.text
 
 
 def test_firefox_is_asked_once_for_a_session(monkeypatch, bidi_browser):
@@ -748,13 +768,17 @@ def test_firefox_that_does_not_finish_starting_is_started_again(
     assert stops == [1]
 
 
+@pytest.mark.parametrize("command", [
+    "session.subscribe", "browsingContext.getTree",
+])
 def test_firefox_that_gave_a_session_is_not_started_again(
-    monkeypatch, bidi_browser,
+    monkeypatch, bidi_browser, command,
 ):
     # Firefox started: it is only slow, and another one would be as slow.
+    # A slow answer to session.subscribe is not a refusal of the event.
     options = _fake_start(
         monkeypatch, bidi_browser,
-        [FakeFirefox(unanswered={"browsingContext.getTree"}), FakeFirefox()],
+        [FakeFirefox(unanswered={command}), FakeFirefox()],
     )
     stops = []
     monkeypatch.setattr(bidi_browser, "__exit__", lambda: stops.append(1))
