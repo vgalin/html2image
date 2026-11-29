@@ -27,6 +27,8 @@ import requests
 import shutil
 import signal
 import socket
+import subprocess
+import sys
 import threading
 import time
 
@@ -377,13 +379,14 @@ def test_temp_files_of_calls_at_the_same_time(
     assert os.listdir(hti.temp_path) == ["style.css"]
 
 
-def _fake_hti(monkeypatch, tmp_path, screenshot, temp_path=None):
+def _fake_hti(monkeypatch, tmp_path, screenshot, temp_path=None, **options):
     """Returns an Html2Image object whose browser calls `screenshot`
     instead of taking a screenshot."""
     monkeypatch.setattr(chrome_cdp, "find_chrome", lambda executable: "c")
     hti = Html2Image(
         output_path=str(tmp_path / "output"),
         temp_path=str(temp_path or tmp_path / "temp"),
+        **options,
     )
     monkeypatch.setattr(hti.browser, "screenshot", screenshot)
     return hti
@@ -473,6 +476,40 @@ def test_same_temp_path_through_a_link(monkeypatch, tmp_path):
         assert f"<p>{text}</p>" in seen[save_as][1]
 
 
+# Captures the page "second" as a.png with a browser that does nothing.
+OTHER_PROCESS = """
+import sys
+from html2image import Html2Image
+from html2image.browsers import chrome_cdp
+
+chrome_cdp.find_chrome = lambda executable: "c"
+hti = Html2Image(output_path=sys.argv[1], temp_path=sys.argv[2])
+hti.browser.screenshot = lambda **options: None
+hti.screenshot(html_str="<p>second</p>", save_as="a.png")
+"""
+
+
+def test_calls_of_two_processes_with_the_same_temp_path(monkeypatch, tmp_path):
+    seen = []
+
+    def screenshot(input, **options):
+        # Another program captures a page of the same name in the same
+        # folder while this page is loaded.
+        subprocess.run(
+            [sys.executable, "-c", OTHER_PROCESS, str(tmp_path / "other"),
+             hti.temp_path],
+            check=True,
+        )
+        seen.append(_read(input))
+
+    hti = _fake_hti(monkeypatch, tmp_path, screenshot)
+    hti.screenshot(html_str="<p>first</p>", save_as="a.png")
+
+    [(_, content)] = seen
+    assert "<p>first</p>" in content
+    assert os.listdir(hti.temp_path) == []
+
+
 def test_failed_call_gives_back_its_temp_name(monkeypatch, tmp_path):
     names = []
 
@@ -519,21 +556,28 @@ def test_temp_file_is_removed_if_its_page_cannot_be_loaded(
     assert os.listdir(hti.temp_path) == []
 
 
-def test_file_left_in_temp_path_keeps_its_name(monkeypatch, tmp_path):
+@pytest.mark.parametrize("keep_temp_files", [False, True])
+def test_file_left_in_temp_path(monkeypatch, tmp_path, keep_temp_files):
     seen = []
     hti = _fake_hti(
         monkeypatch, tmp_path, lambda input, **options: seen.append(
             _read(input)
         ),
+        keep_temp_files=keep_temp_files,
     )
-    # As left by `keep_temp_files=True`, or by a program that was stopped.
-    (tmp_path / "temp" / "a.html").write_text("<p>old</p>")
+    # As left by `keep_temp_files=True`, by a program that was stopped, or
+    # by another program that is loading it.
+    left = tmp_path / "temp" / "a.html"
+    left.write_text("<p>old</p>")
 
     hti.screenshot(html_str="<p>new</p>", save_as="a.png")
 
     [(name, content)] = seen
-    assert name == "a.html" and "<p>new</p>" in content
-    assert os.listdir(hti.temp_path) == []
+    assert "<p>new</p>" in content
+    assert os.listdir(hti.temp_path) == ["a.html"]
+    # Only a page that will be kept is written over it.
+    assert (name == "a.html") == keep_temp_files
+    assert ("<p>new</p>" in left.read_text()) == keep_temp_files
 
 
 @pytest.mark.parametrize("source", ["html_str", "html_file"])
