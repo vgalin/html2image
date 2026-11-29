@@ -771,7 +771,7 @@ def test_firefox_that_does_not_finish_starting_is_started_again(
 def test_firefox_slow_to_answer_the_download_event_is_used(
     monkeypatch, bidi_browser,
 ):
-    # A slow answer to session.subscribe is not a refusal of the event.
+    # An unanswered session.subscribe is not a refusal of the event.
     options = _fake_start(
         monkeypatch, bidi_browser,
         [FakeFirefox(unanswered={"session.subscribe"}), FakeFirefox()],

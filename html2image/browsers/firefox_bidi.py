@@ -495,9 +495,9 @@ class FirefoxBiDi(BiDiBrowser, ConcurrentBrowser):
                 timeout=10,
             )
         except BrowserTimeoutError:
-            # Firefox is only slow, and is taken for one that reports
-            # downloads. If it does not, this will only cost one more
-            # command after each page.
+            # Firefox may only be slow, and is taken for one that reports
+            # downloads. If it does not report them, this will only cost one
+            # more command to Firefox per page.
             logger.debug('Firefox did not answer session.subscribe in time.')
             self._downloads_reported = True
         else:
