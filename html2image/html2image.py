@@ -477,26 +477,22 @@ class Html2Image():
 
     @contextlib.contextmanager
     def _temp_file(self, filename):
-        """ Yields the name of the file in the `temp_path` folder where a
-        page will be written, and removes the file at the end, unless
+        """ Yields the name under which a page will be written in
+        `temp_path`, and removes the file at the end, unless
         `keep_temp_files` is set.
 
-        The page will get a unique name: `filename` with a random suffix,
-        such as `screenshot_k3j2l8xq.html`. The file will be created under
-        that name before the page is written, so another program that
-        shares `temp_path` will never overwrite the page or remove it.
-        With `keep_temp_files`, the name will be `filename` itself, so
-        that the kept page can be found under that name. The page will
-        still get a unique name if another call of this program is using
-        `filename` at the same time, or if the pages share a Firefox tab
-        (`isolate_pages=False`). In a shared tab, a page written to the
-        same file as the page before it could be drawn with the `<style>`
-        sheets of the page before it. Firefox takes each file for an
-        origin of its own, so a unique name will prevent it. With
-        `allow_scripts_to_read_files`, Firefox no longer keeps local files
-        apart, and it may still happen. The file will be in `temp_path`
-        itself, and not in a folder of its own, so that the page can use
-        the other files loaded there.
+        The name will be `filename` with a random suffix, such as
+        `screenshot_k3j2l8xq.html`, and `tempfile.mkstemp()` will create
+        the file, so that no other call or program will overwrite the page.
+        With `keep_temp_files`, it will be `filename` itself, so that the
+        kept page can be found. The suffix will still be added if another
+        call of this program is using that name, or if the pages share a
+        Firefox tab (`isolate_pages=False`). In a shared tab, Firefox could
+        draw a page with the style sheets of the page before it, if both
+        were loaded from the same file. A file of its own prevents it,
+        except with `allow_scripts_to_read_files`. The file will be in
+        `temp_path` itself, so that the page can use the other files
+        loaded there.
         """
         folder = os.path.realpath(self.temp_path)
         shared_firefox_tab = (
