@@ -897,6 +897,11 @@ class ChromeCDP(CDPBrowser, ConcurrentBrowser):
             if error_text == CERT_VERIFIER_CHANGED:
                 error_text = window._navigate(target_url)
             if error_text:
+                # This command will fail if the browser is being closed, for
+                # example at the end of a `with` block, and `BrowserError`
+                # will then be raised instead.
+                disable_id = window.cdp_send('Page.disable')
+                window._wait_for_result(disable_id)
                 raise PageLoadError(f'Navigation failed: {error_text}')
 
             # The Page domain stays enabled, so that Chrome will report the
