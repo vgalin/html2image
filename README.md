@@ -85,7 +85,7 @@ Multiple arguments can be passed to the constructor:
 -   `browser_executable` : The path or the command that can be used to find the executable of a specific browser.
 -   `output_path` : Path to the folder to which taken screenshots will be outputted. Default is the current working directory of your python program.
 -   `size` : 2-Tuple representing the size of the screenshots that will be taken. Default value is `(1920, 1080)`.
--   `temp_path` : Path that will be used to put together different resources when screenshotting strings of files. Default value is `%TEMP%/html2image` on Windows, and `/tmp/html2image` on Linux and MacOS.
+-   `temp_path` : Folder where html2image will write the HTML pages and other files that the browser needs to take a screenshot. Default value is `%TEMP%/html2image` on Windows, and `/tmp/html2image` on Linux and macOS. Programs running at the same time can share it, such as two scripts or the worker processes of a web server. Give a program its own `temp_path` if it uses `keep_temp_files`, or if it uses `css_file`, `load_str()` or `load_file()` to load a file under the same name as another program, but with different content. Otherwise, a screenshot could show the page or the style sheet of another program.
 -   `keep_temp_files` : Pass True to this argument to not automatically remove temporary files created in `temp_path`. Default is False.
 -   `disable_logging` : Suppress stdout/stderr logs generated in the console by underlying browsers. 
 -   `allow_scripts_to_read_files` : Lets JavaScript in your HTML read other files from your disk. Off by default, as most pages don't need it. Read [Reading local files from JavaScript](#reading-local-files-from-javascript) before turning it on.
@@ -533,7 +533,6 @@ with Html2Image(max_concurrency=3) as hti:
 - *A list given to a single call will still be captured one page after the other. Make one call per page instead.*
 - *Give each screenshot its own `save_as` name, or they will overwrite each other.*
 - *Do not use two different `css_file` with the same file name at the same time. Pages will load a style sheet by its name, so one page could get the other's.*
-- *Separate processes, such as two programs or the workers of a web server, should each use their own `temp_path`. Screenshots of one process will never share a temporary page, but those of two processes could.*
 - *By default, pages captured at the same time will not share cookies or cache. See [Sharing cookies and cache between pages](#sharing-cookies-and-cache-between-pages).*
 - *If a page blocks its window, for example with a script that never ends, its screenshot will fail and the window will be replaced. The other screenshots will go on.*
 - *If the browser itself stops, for example after a crash, the screenshots in progress will fail and the next ones will use a new browser.*

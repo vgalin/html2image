@@ -307,8 +307,9 @@ def test_shared_tab_that_cannot_be_cleaned_up(make_hti, monkeypatch):
     assert fake.events.count("leave page") == 3
 
 
-def test_files_of_shared_pages(make_hti, tmp_path):
-    hti, fake = make_hti(isolate_pages=False)
+@pytest.mark.parametrize("keep_temp_files", [False, True])
+def test_files_of_shared_pages(make_hti, tmp_path, keep_temp_files):
+    hti, fake = make_hti(isolate_pages=False, keep_temp_files=keep_temp_files)
     files = []
     for folder in ("a", "b"):
         page = tmp_path / folder / "page.html"
@@ -323,19 +324,22 @@ def test_files_of_shared_pages(make_hti, tmp_path):
         hti.screenshot(html_file=files, save_as=["p2.png", "p3.png"])
 
     names = [event for event in fake.events if event.startswith("p")]
-    if isinstance(hti.browser, firefox_bidi.FirefoxBiDi):
-        # Firefox would take two pages loaded from the same file for the
-        # same origin, and could draw the second one with the <style>
-        # sheets of the first.
+    firefox = isinstance(hti.browser, firefox_bidi.FirefoxBiDi)
+    if keep_temp_files and not firefox:
+        # Kept pages are named after their image, or after their file.
+        assert names == ["p1", "p1", "page", "page"]
+    else:
+        # Each page has a file of its own: a page that will not be kept
+        # always gets a unique name, and so does a kept page in a shared
+        # Firefox tab. Firefox would otherwise take two pages loaded from
+        # the same file for the same origin, and could draw the second one
+        # with the <style> sheets of the first.
         assert len(set(names)) == 4
         assert [name.split("_")[0] for name in names] == [
             "p1", "p1", "page", "page",
         ]
-    else:
-        # Chrome writes the name of the file in the title of a PDF that has
-        # no <title>.
-        assert names == ["p1", "p1", "page", "page"]
-    assert os.listdir(hti.temp_path) == []
+    kept = len(set(names)) if keep_temp_files else 0
+    assert len(os.listdir(hti.temp_path)) == kept
 
 
 def test_calls_from_two_threads(make_hti):

@@ -477,18 +477,21 @@ class Html2Image():
 
     @contextlib.contextmanager
     def _temp_file(self, filename):
-        """ Yields the name under which a page will be loaded in the
-        `temp_path` directory, and removes the file at the end, unless
+        """ Yields the name under which a page will be written in
+        `temp_path`, and removes the file at the end, unless
         `keep_temp_files` is set.
 
-        The name is `filename`, unless a call in progress is using it, or
-        the pages share a tab of Firefox (`isolate_pages=False`). Then it
-        is `filename` with a part that no other page will use. Calls made
-        at the same time will never write the same file. Without
-        `allow_scripts_to_read_files`, each page will also be an origin of
-        its own for Firefox, which could otherwise draw it with the
-        `<style>` sheets of a page loaded before it from the same file. The
-        file stays in `temp_path`, so that a page can use the other files
+        The name will be `filename` with a random suffix, such as
+        `screenshot_k3j2l8xq.html`, and `tempfile.mkstemp()` will create
+        the file, so that no other call or program will overwrite the page.
+        With `keep_temp_files`, it will be `filename` itself, so that the
+        kept page can be found. The suffix will still be added if another
+        call of this program is using that name, or if the pages share a
+        Firefox tab (`isolate_pages=False`). In a shared tab, Firefox could
+        draw a page with the style sheets of the page before it, if both
+        were loaded from the same file. A file of its own prevents it,
+        except with `allow_scripts_to_read_files`. The file will be in
+        `temp_path` itself, so that the page can use the other files
         loaded there.
         """
         folder = os.path.realpath(self.temp_path)
@@ -498,7 +501,8 @@ class Html2Image():
         )
         with _shared_file_lock:
             if (
-                shared_firefox_tab
+                not self.keep_temp_files
+                or shared_firefox_tab
                 or os.path.join(folder, filename).lower() in _temp_files_in_use
             ):
                 name, extension = os.path.splitext(filename)

@@ -23,10 +23,13 @@ import os
 import pickle
 import pytest
 import queue
+import re
 import requests
 import shutil
 import signal
 import socket
+import subprocess
+import sys
 import threading
 import time
 
@@ -176,8 +179,20 @@ def _pid(hti):
 def _loaded(hti, *names):
     """Returns the number of pages loaded from the temporary files of the
     images `names`. The folder of the files is named after the test."""
-    files = [f"/{name}.html" for name in names]
-    return sum(url.endswith(tuple(files)) for url in _pages(hti))
+    return sum(
+        any(_with_suffix(url.rsplit("/", 1)[-1], f"{name}.html")
+            for name in names)
+        for url in _pages(hti)
+    )
+
+
+def _with_suffix(name, filename):
+    """Tells whether `name` is the unique name of a page written as
+    `filename`, such as `a_k3j2l8xq.html` for `a.html`."""
+    stem, extension = os.path.splitext(filename)
+    return re.fullmatch(
+        rf"{re.escape(stem)}_\w{{8}}{re.escape(extension)}", name
+    ) is not None
 
 
 def _answers(port):
@@ -344,8 +359,8 @@ def test_temp_files_of_calls_at_the_same_time(
         f".color_{index} {{ background: {_rgb(color)} }}"
         for index, color in enumerate(colors)
     ))
-    # The HTML of `html_str` is named after `save_as`, and a copied file
-    # keeps its name: each pair of pages has the same temporary name.
+    # Without unique names, the two `html_str` pages would both be written
+    # as string.html, and the four files as page.html.
     files = []
     for index in range(len(colors)):
         folder = tmp_path / f"folder_{index}"
@@ -377,13 +392,14 @@ def test_temp_files_of_calls_at_the_same_time(
     assert os.listdir(hti.temp_path) == ["style.css"]
 
 
-def _fake_hti(monkeypatch, tmp_path, screenshot, temp_path=None):
+def _fake_hti(monkeypatch, tmp_path, screenshot, temp_path=None, **options):
     """Returns an Html2Image object whose browser calls `screenshot`
     instead of taking a screenshot."""
     monkeypatch.setattr(chrome_cdp, "find_chrome", lambda executable: "c")
     hti = Html2Image(
         output_path=str(tmp_path / "output"),
         temp_path=str(temp_path or tmp_path / "temp"),
+        **options,
     )
     monkeypatch.setattr(hti.browser, "screenshot", screenshot)
     return hti
@@ -431,7 +447,8 @@ def test_calls_at_the_same_time_with_the_same_temp_name(
         list(executor.map(lambda options: hti.screenshot(**options), pages))
 
     names = [seen[page["save_as"]][0] for page in pages]
-    assert name in names and len(set(names)) == 2
+    assert len(set(names)) == 2
+    assert all(_with_suffix(page_name, name) for page_name in names)
     for page, text in zip(pages, ["first", "second"]):
         assert f"<p>{text}</p>" in seen[page["save_as"]][1]
     assert os.listdir(hti.temp_path) == []
@@ -473,6 +490,48 @@ def test_same_temp_path_through_a_link(monkeypatch, tmp_path):
         assert f"<p>{text}</p>" in seen[save_as][1]
 
 
+# A program that captures the HTML "<p>second</p>" as a.png, with a fake
+# browser that takes no screenshot.
+OTHER_PROGRAM = """
+import sys
+from html2image import Html2Image
+from html2image.browsers import chrome_cdp
+
+chrome_cdp.find_chrome = lambda executable: "c"
+hti = Html2Image(
+    output_path=sys.argv[1], temp_path=sys.argv[2],
+    keep_temp_files=sys.argv[3] == "True",
+)
+hti.browser.screenshot = lambda **options: None
+hti.screenshot(html_str="<p>second</p>", save_as="a.png")
+"""
+
+
+@pytest.mark.parametrize("keep_temp_files", [False, True])
+def test_calls_of_two_programs_with_the_same_temp_path(
+    monkeypatch, tmp_path, keep_temp_files
+):
+    seen = []
+
+    def screenshot(input, **options):
+        # The whole other program runs here: after this page has been
+        # written, and before this page is read.
+        subprocess.run(
+            [sys.executable, "-c", OTHER_PROGRAM, str(tmp_path / "other"),
+             hti.temp_path, str(keep_temp_files)],
+            check=True,
+        )
+        seen.append(_read(input))
+
+    hti = _fake_hti(monkeypatch, tmp_path, screenshot)
+    hti.screenshot(html_str="<p>first</p>", save_as="a.png")
+
+    [(_, content)] = seen
+    assert "<p>first</p>" in content
+    # Only the page that the other program kept is left.
+    assert os.listdir(hti.temp_path) == (["a.html"] if keep_temp_files else [])
+
+
 def test_failed_call_gives_back_its_temp_name(monkeypatch, tmp_path):
     names = []
 
@@ -481,14 +540,15 @@ def test_failed_call_gives_back_its_temp_name(monkeypatch, tmp_path):
         if len(names) == 1:
             raise RuntimeError("capture failed")
 
-    hti = _fake_hti(monkeypatch, tmp_path, screenshot)
+    # Only a kept page is written under its usual name.
+    hti = _fake_hti(monkeypatch, tmp_path, screenshot, keep_temp_files=True)
 
     with pytest.raises(RuntimeError, match="capture failed"):
         hti.screenshot(html_str="<p>text</p>", save_as="a.png")
     hti.screenshot(html_str="<p>text</p>", save_as="a.png")
 
     assert names == ["a.html", "a.html"]
-    assert os.listdir(hti.temp_path) == []
+    assert os.listdir(hti.temp_path) == ["a.html"]
 
 
 def test_temp_file_is_removed_if_its_page_cannot_be_loaded(
@@ -508,10 +568,11 @@ def test_temp_file_is_removed_if_its_page_cannot_be_loaded(
     assert loaded.wait(10)
     monkeypatch.setattr(hti, "load_str", load_str)
 
-    # The second call gets a name of its own, since a.html is in use.
+    # Only the page of the first call is left.
     with pytest.raises(OSError, match="No space left"):
         hti.screenshot(html_str="<p>second</p>", save_as="a.png")
-    assert os.listdir(hti.temp_path) == ["a.html"]
+    [left] = os.listdir(hti.temp_path)
+    assert _with_suffix(left, "a.html")
 
     release.set()
     first.join()
@@ -519,21 +580,27 @@ def test_temp_file_is_removed_if_its_page_cannot_be_loaded(
     assert os.listdir(hti.temp_path) == []
 
 
-def test_file_left_in_temp_path_keeps_its_name(monkeypatch, tmp_path):
+@pytest.mark.parametrize("keep_temp_files", [False, True])
+def test_file_left_in_temp_path(monkeypatch, tmp_path, keep_temp_files):
     seen = []
     hti = _fake_hti(
         monkeypatch, tmp_path, lambda input, **options: seen.append(
             _read(input)
         ),
+        keep_temp_files=keep_temp_files,
     )
-    # As left by `keep_temp_files=True`, or by a program that was stopped.
-    (tmp_path / "temp" / "a.html").write_text("<p>old</p>")
+    # As left by `keep_temp_files=True`, or by `load_str()`.
+    left = tmp_path / "temp" / "a.html"
+    left.write_text("<p>old</p>")
 
     hti.screenshot(html_str="<p>new</p>", save_as="a.png")
 
     [(name, content)] = seen
-    assert name == "a.html" and "<p>new</p>" in content
-    assert os.listdir(hti.temp_path) == []
+    assert "<p>new</p>" in content
+    assert os.listdir(hti.temp_path) == ["a.html"]
+    # Only a page that will be kept overwrites it.
+    assert (name == "a.html") == keep_temp_files
+    assert ("<p>new</p>" in left.read_text()) == keep_temp_files
 
 
 @pytest.mark.parametrize("source", ["html_str", "html_file"])
@@ -546,14 +613,13 @@ def test_list_with_the_same_temp_name_twice(monkeypatch, tmp_path, source):
     )
     pages, name = _pages_with_the_same_temp_name(tmp_path, source)
 
-    # The pages of a list are captured one after the other, each under the
-    # same name.
+    # The pages of a list are captured one after the other.
     hti.screenshot(
         **{source: [page[source] for page in pages]},
         save_as=[page["save_as"] for page in pages],
     )
 
-    assert [page_name for page_name, _ in seen] == [name, name]
+    assert all(_with_suffix(page_name, name) for page_name, _ in seen)
     for (_, content), text in zip(seen, ["first", "second"]):
         assert f"<p>{text}</p>" in content
     assert os.listdir(hti.temp_path) == []
