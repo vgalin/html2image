@@ -308,7 +308,8 @@ def test_shared_tab_that_cannot_be_cleaned_up(make_hti, monkeypatch):
 
 
 def test_files_of_shared_pages(make_hti, tmp_path):
-    hti, fake = make_hti(isolate_pages=False)
+    # Without `keep_temp_files`, every page would have a file of its own.
+    hti, fake = make_hti(isolate_pages=False, keep_temp_files=True)
     files = []
     for folder in ("a", "b"):
         page = tmp_path / folder / "page.html"
@@ -332,10 +333,9 @@ def test_files_of_shared_pages(make_hti, tmp_path):
             "p1", "p1", "page", "page",
         ]
     else:
-        # Chrome writes the name of the file in the title of a PDF that has
-        # no <title>.
+        # Kept pages are named after their image, or after their file.
         assert names == ["p1", "p1", "page", "page"]
-    assert os.listdir(hti.temp_path) == []
+    assert len(os.listdir(hti.temp_path)) == len(set(names))
 
 
 def test_calls_from_two_threads(make_hti):

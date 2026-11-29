@@ -80,19 +80,6 @@ _shared_file_lock = threading.Lock()
 _temp_files_in_use = set()
 
 
-def _created(path):
-    """Creates the empty file `path`, unless a file of that name is already
-    there, and returns whether it did. Of two programs that try at the same
-    time, only one will create it."""
-    try:
-        open(path, 'x').close()
-    # On Windows, a file that another program is removing will refuse to be
-    # opened for a moment. As in `tempfile.mkstemp()`, it counts as there.
-    except (FileExistsError, PermissionError):
-        return False
-    return True
-
-
 # The highest value of a timeout option, in seconds: one day. Much higher
 # values would be refused by the sockets on Windows.
 MAX_TIMEOUT = 24 * 60 * 60
@@ -490,23 +477,24 @@ class Html2Image():
 
     @contextlib.contextmanager
     def _temp_file(self, filename):
-        """ Yields the name under which a page will be loaded in the
-        `temp_path` directory, and removes the file at the end, unless
+        """ Yields the name of the file in the `temp_path` directory where
+        a page will be written, and removes the file at the end, unless
         `keep_temp_files` is set.
 
-        The name is `filename`, unless a call in progress is using it, or
-        the pages share a tab of Firefox (`isolate_pages=False`). Then it
-        is `filename` with a part that no other page will use. Without
-        `keep_temp_files`, the file is created before the page is written,
-        and that part is also added if a file of that name is already
-        there. It may be the page of another program, which will not be
-        written over or removed. Calls made at the same time will never
-        write the same file, unless two programs keep their files in the
-        same folder. Without `allow_scripts_to_read_files`, each page will
-        also be an origin of its own for Firefox, which could otherwise
-        draw it with the `<style>` sheets of a page loaded before it from
-        the same file. The file stays in `temp_path`, so that a page can
-        use the other files loaded there.
+        The name is `filename` with a random suffix, such as
+        `screenshot_k3j2l8xq.html`, and the file is created under that
+        name before the page is written. Another program that shares
+        `temp_path` will then never write over the page or remove it. With
+        `keep_temp_files`, the name is `filename` itself, so that the kept
+        page can be found by it. The suffix is still added if another call
+        of this program is using that name at the same time, or if the
+        pages share a tab of Firefox (`isolate_pages=False`). In a shared
+        tab, a page written to the same file as the page before it could
+        be drawn with the `<style>` sheets of that page. A file of its own
+        will make it an origin of its own for Firefox, unless
+        `allow_scripts_to_read_files` is set. The file is in `temp_path`
+        itself, and not in a folder of its own, so that the page can use
+        the other files loaded there.
         """
         folder = os.path.realpath(self.temp_path)
         shared_firefox_tab = (
@@ -514,11 +502,10 @@ class Html2Image():
             and not self.browser.isolate_pages
         )
         with _shared_file_lock:
-            path = os.path.join(folder, filename)
             if (
-                shared_firefox_tab
-                or path.lower() in _temp_files_in_use
-                or not (self.keep_temp_files or _created(path))
+                not self.keep_temp_files
+                or shared_firefox_tab
+                or os.path.join(folder, filename).lower() in _temp_files_in_use
             ):
                 name, extension = os.path.splitext(filename)
                 handle, path = tempfile.mkstemp(
