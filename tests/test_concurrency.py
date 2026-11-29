@@ -589,8 +589,7 @@ def test_file_left_in_temp_path(monkeypatch, tmp_path, keep_temp_files):
         ),
         keep_temp_files=keep_temp_files,
     )
-    # As left by `keep_temp_files=True`, by `load_str()`, or by a program
-    # that was killed during a capture.
+    # As left by `keep_temp_files=True`, or by `load_str()`.
     left = tmp_path / "temp" / "a.html"
     left.write_text("<p>old</p>")
 
@@ -599,7 +598,7 @@ def test_file_left_in_temp_path(monkeypatch, tmp_path, keep_temp_files):
     [(name, content)] = seen
     assert "<p>new</p>" in content
     assert os.listdir(hti.temp_path) == ["a.html"]
-    # Only a page that will be kept replaces it.
+    # Only a page that will be kept overwrites it.
     assert (name == "a.html") == keep_temp_files
     assert ("<p>new</p>" in left.read_text()) == keep_temp_files
 
