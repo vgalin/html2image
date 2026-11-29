@@ -329,9 +329,11 @@ def test_files_of_shared_pages(make_hti, tmp_path, keep_temp_files):
         # Kept pages are named after their image, or after their file.
         assert names == ["p1", "p1", "page", "page"]
     else:
-        # Each page has a file of its own. Firefox would otherwise take two
-        # pages loaded from the same file for the same origin, and could
-        # draw the second one with the <style> sheets of the first.
+        # Each page has a file of its own: a page that will not be kept
+        # always gets a unique name, and so does a kept page in a shared
+        # Firefox tab. Firefox would otherwise take two pages loaded from
+        # the same file for the same origin, and could draw the second one
+        # with the <style> sheets of the first.
         assert len(set(names)) == 4
         assert [name.split("_")[0] for name in names] == [
             "p1", "p1", "page", "page",

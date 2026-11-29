@@ -187,8 +187,8 @@ def _loaded(hti, *names):
 
 
 def _with_suffix(name, filename):
-    """Tells whether `name` is `filename` with the random suffix of a
-    temporary file, such as a_k3j2l8xq.html for a.html."""
+    """Tells whether `name` is the unique name of a page written as
+    `filename`, such as `a_k3j2l8xq.html` for `a.html`."""
     stem, extension = os.path.splitext(filename)
     return re.fullmatch(
         rf"{re.escape(stem)}_\w{{8}}{re.escape(extension)}", name
@@ -359,8 +359,8 @@ def test_temp_files_of_calls_at_the_same_time(
         f".color_{index} {{ background: {_rgb(color)} }}"
         for index, color in enumerate(colors)
     ))
-    # Each pair of pages starts from the same temporary name: the HTML of
-    # `html_str` is named after `save_as`, and a copied file after the file.
+    # Without unique names, the two `html_str` pages would both be written
+    # as string.html, and the four files as page.html.
     files = []
     for index in range(len(colors)):
         folder = tmp_path / f"folder_{index}"
@@ -514,8 +514,8 @@ def test_calls_of_two_programs_with_the_same_temp_path(
     seen = []
 
     def screenshot(input, **options):
-        # The other program runs from start to end after this page was
-        # written, and before it is read.
+        # The whole other program runs here: after this page has been
+        # written, and before this page is read.
         subprocess.run(
             [sys.executable, "-c", OTHER_PROGRAM, str(tmp_path / "other"),
              hti.temp_path, str(keep_temp_files)],
@@ -540,7 +540,7 @@ def test_failed_call_gives_back_its_temp_name(monkeypatch, tmp_path):
         if len(names) == 1:
             raise RuntimeError("capture failed")
 
-    # Only a page that will be kept has the name of its image.
+    # Only a kept page is written under its usual name.
     hti = _fake_hti(monkeypatch, tmp_path, screenshot, keep_temp_files=True)
 
     with pytest.raises(RuntimeError, match="capture failed"):
