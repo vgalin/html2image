@@ -387,6 +387,35 @@ def test_bidi_download_in_another_context_is_ignored(bidi_browser):
     bidi_browser._navigate("http://127.0.0.1:1/")
 
 
+# The answer of Firefox when a URL starts a download in a new tab.
+LEFT_BLANK = {"type": "success", "id": 1, "result": {
+    "navigation": "requested", "url": "about:blank",
+}}
+
+
+@pytest.mark.parametrize("downloads_reported, messages", [
+    # Firefox reports the download after its answer to session.status.
+    (True, [LEFT_BLANK, STATUS, _download_will_begin()]),
+    # Firefox 143 and older do not report downloads.
+    (False, [LEFT_BLANK]),
+], ids=["late event", "no event"])
+def test_bidi_new_tab_left_blank_is_page_load_error(
+    bidi_browser, downloads_reported, messages,
+):
+    bidi_browser._downloads_reported = downloads_reported
+    bidi_browser._ws = FakeWebSocket(messages)
+
+    with pytest.raises(PageLoadError, match="did not load a page"):
+        bidi_browser._navigate("http://127.0.0.1:1/file")
+
+
+def test_bidi_blank_page_can_be_loaded(bidi_browser):
+    bidi_browser._downloads_reported = True
+    bidi_browser._ws = FakeWebSocket([LEFT_BLANK, STATUS])
+
+    bidi_browser._navigate("about:blank")
+
+
 class FakeFirefoxProcess:
     """A Firefox process that does not exit by itself, or that exited with
     `returncode`."""
@@ -1220,12 +1249,34 @@ def test_page_errors_keep_the_browser(tmp_path, browser, download_url):
         for error_class, options in failures:
             with pytest.raises(error_class):
                 hti.screenshot(save_as="failed.png", **options)
+                pytest.fail(f"No {error_class.__name__} with {options}")
 
             assert _browser_pid(hti) == pid, options
 
         _assert_screenshot_works(hti)
         # Leaves the browser the time to save the downloaded file, if it
         # does, before it is closed.
+        time.sleep(1)
+
+
+def test_firefox_download_reported_too_late(tmp_path, download_url):
+    hti = _make_hti("firefox", tmp_path)
+
+    with hti:
+        browser = hti.browser
+        if browser._downloads_reported:
+            # Firefox will not report the download, as when it reports it
+            # after the navigation has been checked.
+            browser._bidi_expect_ok(browser._bidi_send(
+                "session.unsubscribe", events=[firefox_bidi.DOWNLOAD_EVENT]
+            ))
+
+        with pytest.raises(PageLoadError, match="did not load a page"):
+            hti.screenshot(url=download_url, save_as="download.png")
+
+        assert not os.path.exists(tmp_path / "download.png")
+        # Leaves Firefox the time to save the downloaded file, if it does,
+        # before it is closed.
         time.sleep(1)
 
 
