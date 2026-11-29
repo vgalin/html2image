@@ -764,7 +764,9 @@ def test_windows_share_one_connection(monkeypatch, firefox):
             "params": {"context": "second", "navigation": "other"},
         })
         for context in ["second", "first"]:
-            firefox.answer(commands[context], {"navigation": context})
+            firefox.answer(commands[context], {
+                "navigation": context, "url": "http://127.0.0.1:1/",
+            })
         # Each window then asks for the status of Firefox.
         for _ in range(2):
             command = firefox.command()

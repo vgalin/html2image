@@ -658,8 +658,10 @@ class FirefoxBiDi(BiDiBrowser, ConcurrentBrowser):
         """Load `url` in the page.
 
         An error answer from Firefox means that the page could not be
-        loaded, as with Chrome. A URL that starts a download leaves the
-        previous page, which Firefox does not report as an error.
+        loaded, as with Chrome. A URL that starts a download is not an error
+        for Firefox: the tab keeps its previous page, and the answer gives
+        the URL of that page, about:blank in a new tab. Both cases will
+        raise `PageLoadError`.
 
         Another anchor of the page that the tab shows is reached without
         loading the page again. The page will then be loaded again, so that
@@ -713,6 +715,14 @@ class FirefoxBiDi(BiDiBrowser, ConcurrentBrowser):
             raise PageLoadError(
                 'Navigation failed: the URL started a download instead of '
                 'loading a page.'
+            )
+        if url != 'about:blank' and result['url'] == 'about:blank':
+            # The tab still shows about:blank, although another URL was asked.
+            # The download event can arrive even after the answer to
+            # session.status, and Firefox 143 and older do not send it.
+            raise PageLoadError(
+                'Navigation failed: the URL did not load a page. It may have '
+                'started a download instead.'
             )
 
     def _evaluate(self, expression):
