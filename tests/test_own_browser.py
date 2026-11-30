@@ -246,8 +246,7 @@ def test_page_that_acts_after_its_screenshot(browser, output_path):
     hti.screenshot(html_str=_page_of_color(BLUE), size=(100, 100))
     pages = [
         # Opens a window, and sets an alert for 2 seconds after the page
-        # loaded, after its screenshot. An alert shown before the end of the
-        # page's own capture would block it.
+        # loaded, after its screenshot.
         '<body style="margin:0;background:rgb%s"><script>onload = () => {'
         " window.open('about:blank', '_blank', 'width=200,height=200');"
         " setTimeout(() => alert('still there'), 2000) }</script>" % (RED,),

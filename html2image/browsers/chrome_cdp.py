@@ -78,6 +78,11 @@ DISABLE_GRAPHITE_FLAG = '--disable-skia-graphite'
 # larger than this number of pixels, in width or in height, in one go.
 MAX_CAPTURE_SIZE = 16384
 
+# The commands are numbered from 1. Those that close a JavaScript dialog are
+# numbered 0, so that their answers can be told apart and ignored, see
+# `ChromeCDP._close_dialog()`.
+DIALOG_COMMAND_ID = 0
+
 
 class ChromeCDP(CDPBrowser, ConcurrentBrowser):
 
@@ -450,9 +455,9 @@ class ChromeCDP(CDPBrowser, ConcurrentBrowser):
         """Leave the page blank, so that it stops running, see
         `ConcurrentBrowser._page()`.
 
-        With `isolate_pages=False`, an alert that it showed after its
-        screenshot would otherwise block the next one for 30 seconds. The
-        tab will keep the cookies, the storage and the name of its window.
+        With `isolate_pages=False`, the scripts of the page would otherwise
+        keep running while the next page loads in the same tab. The tab will
+        keep the cookies, the storage and the name of its window.
         """
         self._wait_for_result(
             self.cdp_send('Page.navigate', url='about:blank')
@@ -508,7 +513,9 @@ class ChromeCDP(CDPBrowser, ConcurrentBrowser):
     def _receive(self):
         """Return the next message from Chrome.
 
-        Timeouts are raised as they are, for the caller to describe.
+        A JavaScript dialog will be closed as soon as Chrome reports it,
+        see `_close_dialog()`. Timeouts are raised as they are, for the
+        caller to describe.
         """
         try:
             raw = self.ws.recv()
@@ -516,7 +523,30 @@ class ChromeCDP(CDPBrowser, ConcurrentBrowser):
             raise
         except CONNECTION_ERRORS as error:
             raise BrowserError(CONNECTION_LOST) from error
-        return read_message(raw)
+        message = read_message(raw)
+        if message.get('method') == 'Page.javascriptDialogOpening':
+            self._close_dialog(message['sessionId'])
+        return message
+
+    def _close_dialog(self, session_id):
+        """Close the JavaScript dialog of the page of `session_id`, as
+        Firefox does: a `confirm()` will return false, and a `prompt()`
+        will return null.
+
+        Until the dialog is closed, the page will not answer any command.
+        The answer of Chrome, an error if the dialog was already closed,
+        will be ignored, see `_message_matches_current_session()`.
+        """
+        payload = {
+            'id': DIALOG_COMMAND_ID,
+            'method': 'Page.handleJavaScriptDialog',
+            'params': {'accept': False},
+            'sessionId': session_id,
+        }
+        try:
+            self.ws.send(json.dumps(payload))
+        except CONNECTION_ERRORS as error:
+            raise BrowserError(CONNECTION_LOST) from error
 
     def _wait_for_result(self, msg_id, timeout=CDP_TIMEOUT):
         """Wait for a CDP response matching the given message ID.
@@ -534,9 +564,12 @@ class ChromeCDP(CDPBrowser, ConcurrentBrowser):
         Returns the value returned by the predicate on match.
         Raises TimeoutError if no matching message is received within timeout.
         """
-        self.ws.settimeout(timeout)
+        # The wait will end at a deadline: a page can send messages endlessly,
+        # for example by opening a dialog again as soon as it is closed.
+        deadline = time.monotonic() + timeout
         try:
-            while True:
+            while time.monotonic() < deadline:
+                self.ws.settimeout(max(0.1, deadline - time.monotonic()))
                 message = self._receive()
 
                 # Ignore events/responses from other sessions when attached.
@@ -559,16 +592,22 @@ class ChromeCDP(CDPBrowser, ConcurrentBrowser):
                 if result:
                     return result
         except TIMEOUT_ERRORS:
-            raise BrowserTimeoutError(
-                f'Timed out after {timeout}s waiting for CDP response.'
-            )
+            pass
         finally:
             self.ws.settimeout(None)
 
+        raise BrowserTimeoutError(
+            f'Timed out after {timeout}s waiting for CDP response.'
+        )
+
     def _message_matches_current_session(self, message):
         """Return True if the message belongs to the active CDP session,
-        or, without one, to Chrome itself."""
-        return message.get('sessionId') == self._session_id
+        or, without one, to Chrome itself, and does not answer a command
+        of `_close_dialog()`."""
+        return (
+            message.get('sessionId') == self._session_id
+            and message.get('id') != DIALOG_COMMAND_ID
+        )
 
     def _wait_for_navigation_complete(self, nav_id, timeout=CDP_TIMEOUT):
         """Wait for Page.navigate response and page-load completion together.
@@ -858,13 +897,16 @@ class ChromeCDP(CDPBrowser, ConcurrentBrowser):
             if error_text == CERT_VERIFIER_CHANGED:
                 error_text = window._navigate(target_url)
             if error_text:
+                # This command will fail if the browser is being closed, for
+                # example at the end of a `with` block, and `BrowserError`
+                # will then be raised instead.
                 disable_id = window.cdp_send('Page.disable')
                 window._wait_for_result(disable_id)
                 raise PageLoadError(f'Navigation failed: {error_text}')
 
+            # The Page domain stays enabled, so that Chrome will report the
+            # dialogs of the page, see `_receive()`.
             logger.debug('Page loaded.')
-            disable_id = window.cdp_send('Page.disable')
-            window._wait_for_result(disable_id)
 
             virtual_time_budget = window._virtual_time_budget()
             if virtual_time_budget:

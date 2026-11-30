@@ -808,6 +808,31 @@ def test_pages_that_act_after_their_screenshot(
     assert [_color(path) for path in paths] == [BLUE] * 3
 
 
+# Pages that open a JavaScript dialog while they load, after they loaded,
+# and to choose their color. Each dialog will be closed without an answer:
+# the `confirm()` will return false, and the last page will be blue.
+DIALOG_PAGES = [
+    _page_of_color(RED) + "<script>alert('loading')</script>",
+    _page_of_color(GREEN)
+    + "<script>onload = () => setTimeout(() => alert('loaded'))</script>",
+    '<body style="margin:0"><script>document.body.style.background ='
+    " confirm('Red?') ? 'rgb(255,0,0)' : 'rgb(0,0,255)'</script>",
+]
+
+
+@pytest.mark.parametrize("isolate_pages", [True, False])
+@pytest.mark.parametrize("browser", BROWSERS)
+def test_pages_that_open_dialogs(browser, isolate_pages, tmp_path):
+    hti = _real_hti(browser, tmp_path, isolate_pages=isolate_pages)
+
+    paths = hti.screenshot(
+        html_str=DIALOG_PAGES, save_as=["a.png", "b.png", "c.png"]
+    )
+
+    colors = [Image.open(path).convert("RGB").getcolors() for path in paths]
+    assert colors == [[(200 * 100, color)] for color in (RED, GREEN, BLUE)]
+
+
 @pytest.mark.parametrize("isolate_pages", [True, False])
 @pytest.mark.parametrize("browser", BROWSERS)
 def test_anchors_of_a_page_that_changed(browser, isolate_pages, tmp_path):
