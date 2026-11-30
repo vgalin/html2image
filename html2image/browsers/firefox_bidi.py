@@ -671,7 +671,9 @@ class FirefoxBiDi(BiDiBrowser, ConcurrentBrowser):
         loaded, as with Chrome. A URL that starts a download is not an error
         for Firefox: the tab keeps its previous page, and the answer gives
         the URL of that page, about:blank in a new tab. Both cases will
-        raise `PageLoadError`.
+        raise `PageLoadError`, except a download that Firefox does not
+        report in time, in a tab that already showed a page other than
+        about:blank.
 
         Another anchor of the page that the tab shows is reached without
         loading the page again. The page will then be loaded again, so that
