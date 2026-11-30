@@ -704,14 +704,17 @@ class Html2Image():
             return save_as
 
         missing_name_count = desired_length - len(save_as)
-        filename, extention = save_as[-1].split('.')
+        # 'v1.2.png' gives 'v1.2_0.png', and 'page' gives 'page_0'
+        filename, dot, extension = save_as[-1].rpartition('.')
+        if not dot:
+            filename, extension = extension, ''
 
         # remove last object as it will be replaced
-        # from filename.extention to filename_0.extention
+        # from filename.extension to filename_0.extension
         save_as.pop()
 
         save_as.extend([
-            f'{filename}_{i}.{extention}'
+            f'{filename}_{i}{dot}{extension}'
             for i in range(missing_name_count + 1)
         ])
 

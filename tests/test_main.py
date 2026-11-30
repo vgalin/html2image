@@ -556,6 +556,15 @@ def test_extend_save_as_param(output_path):
         ['a.png', 'b.png']
 
 
+@pytest.mark.parametrize("name, names", [
+    ('v1.2.png', ['v1.2_0.png', 'v1.2_1.png']),
+    ('page', ['page_0', 'page_1']),
+    ('.png', ['_0.png', '_1.png']),
+])
+def test_extend_save_as_param_with_any_number_of_dots(name, names):
+    assert Html2Image._extend_save_as_param([name], 2) == names
+
+
 def test_bidi_port_forwarded():
     hti = Html2Image(browser='firefox-bidi', browser_bidi_port=9333)
     assert hti.browser._bidi_port == 9333
