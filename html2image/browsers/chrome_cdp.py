@@ -193,6 +193,9 @@ class ChromeCDP(CDPBrowser, ConcurrentBrowser):
             '--no-first-run',
             '--no-default-browser-check',
             *launch_flags,
+            # Chrome and Edge would otherwise open their new tab page,
+            # which loads ntp.msn.com in Edge.
+            'about:blank',
         ]
 
         if self.print_command:
