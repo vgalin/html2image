@@ -709,11 +709,16 @@ class Html2Image():
         ['a.png', 'b.png']
         """
 
-        # get rid of anything that is not a string
-        save_as = [name for name in save_as if isinstance(name, str)]
+        # get rid of anything that is not a string, and of empty strings
+        save_as = [name for name in save_as if isinstance(name, str) and name]
 
         if desired_length <= len(save_as):
             return save_as
+
+        if not save_as:
+            raise ValueError(
+                'save_as contains no filename. Give at least one filename.'
+            )
 
         missing_name_count = desired_length - len(save_as)
         # 'v1.2.png' gives 'v1.2_0.png', and 'page' gives 'page_0'
@@ -1090,6 +1095,7 @@ class Html2Image():
             + installed.
         - `ValueError`
             + If a name given in `save_as` is a path and not a filename,
+            + or if `save_as` contains no filename,
             + or if a name given in `save_as` ends with .pdf: use the
             + `pdf()` method instead,
             + or if `selector` is used with 'chrome-headless',
@@ -1276,7 +1282,8 @@ class Html2Image():
             + If the browser cannot print to PDF: use 'chrome', 'edge' or
               'firefox', not 'chrome-headless', 'edge-headless' or
               'firefox-headless',
-            + or if an option has an invalid value.
+            + or if an option has an invalid value,
+            + or if `save_as` contains no filename.
         """
         if not isinstance(self.browser, (CDPBrowser, BiDiBrowser)):
             raise ValueError(

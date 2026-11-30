@@ -565,6 +565,15 @@ def test_extend_save_as_param_with_any_number_of_dots(name, names):
     assert Html2Image._extend_save_as_param([name], 2) == names
 
 
+@pytest.mark.parametrize("save_as", [[], [None, 65], [""]])
+def test_save_as_without_names(save_as):
+    with pytest.raises(ValueError, match="^save_as contains no filename"):
+        Html2Image._extend_save_as_param(save_as, 2)
+
+    # Without a page, no name is needed.
+    assert Html2Image._extend_save_as_param(save_as, 0) == []
+
+
 def test_bidi_port_forwarded():
     hti = Html2Image(browser='firefox-bidi', browser_bidi_port=9333)
     assert hti.browser._bidi_port == 9333
