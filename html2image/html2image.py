@@ -9,6 +9,7 @@ For feedback, usage and to learn more, see https://github.com/vgalin/html2image
 """
 
 import contextlib
+import logging
 import os
 import re
 import shutil
@@ -26,6 +27,7 @@ from html2image.browsers.browser import (
 )
 from html2image.exceptions import CaptureTooLargeError, ElementNotFoundError
 
+logger = logging.getLogger(__name__)
 
 browser_map = {
     # Chrome/Chromium - default to the CDP backend for correct viewport rendering.
@@ -469,11 +471,21 @@ class Html2Image():
         - `filename`: str
             + Filename of the file to be removed
             + (path is the temp_path directory)
+
+        A file that cannot be removed, for example on Windows while another
+        program has it open, will be left in place with a warning in the
+        log, so that `screenshot()` will still return the images.
         """
+        path = os.path.join(self.temp_path, filename)
         try:
-            os.remove(os.path.join(self.temp_path, filename))
+            os.remove(path)
         except FileNotFoundError:
             pass
+        except PermissionError as error:
+            logger.warning(
+                'Could not remove the temporary file %r, which was left in '
+                'place: %s', path, error.strerror,
+            )
 
     @contextlib.contextmanager
     def _temp_file(self, filename):
