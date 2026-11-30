@@ -1271,6 +1271,30 @@ def test_legacy_failure_keeps_the_earlier_image(
     assert (tmp_path / "screenshot.png").read_bytes() == b"earlier image"
 
 
+def test_legacy_image_open_in_another_program(
+    monkeypatch, tmp_path, legacy_browser,
+):
+    (tmp_path / "screenshot.png").write_bytes(b"earlier image")
+    _fake_legacy_run(monkeypatch, saves=True)
+
+    # What Windows does while another program has the image open.
+    def replace(src, dst):
+        raise PermissionError(13, "Access is denied", src, None, dst)
+
+    monkeypatch.setattr(os, "replace", replace)
+
+    with pytest.raises(PermissionError) as excinfo:
+        legacy_browser.screenshot("about:blank", str(tmp_path))
+
+    output_file = str(tmp_path / "screenshot.png")
+    assert str(excinfo.value).startswith(
+        f"Could not save the image as {output_file!r}."
+    )
+    assert ".tmp" not in str(excinfo.value)
+    assert os.listdir(tmp_path) == ["screenshot.png"]
+    assert (tmp_path / "screenshot.png").read_bytes() == b"earlier image"
+
+
 def test_legacy_timeout_is_the_sum_of_the_timeouts(
     monkeypatch, tmp_path, legacy_browser,
 ):

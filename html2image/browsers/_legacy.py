@@ -37,6 +37,9 @@ def run_screenshot(command, temp_file, output_file, timeout, **run_kwargs):
           then be stopped.
     - `BrowserError`
         + If the browser exits without saving `temp_file`.
+    - `PermissionError`
+        + If `output_file` cannot be replaced, for example on Windows
+          while another program has it open.
     """
     try:
         try:
@@ -58,7 +61,13 @@ def run_screenshot(command, temp_file, output_file, timeout, **run_kwargs):
                 "cannot tell whether it did. With browser='chrome', 'edge' "
                 "or 'firefox', html2image will give a more precise error."
             )
-        os.replace(temp_file, output_file)
+        try:
+            os.replace(temp_file, output_file)
+        except PermissionError as error:
+            raise PermissionError(
+                f'Could not save the image as {output_file!r}. The file may '
+                'be open in another program.'
+            ) from error
     finally:
         # If the browser was stopped after it started saving the image, or
         # if the move failed, the temporary file will be removed, complete
