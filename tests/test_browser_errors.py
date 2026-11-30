@@ -1295,6 +1295,18 @@ def test_legacy_image_open_in_another_program(
     assert (tmp_path / "screenshot.png").read_bytes() == b"earlier image"
 
 
+def test_firefox_headless_refuses_jpeg(monkeypatch, tmp_path):
+    monkeypatch.setattr(firefox, "find_firefox", lambda executable: "firefox")
+
+    with pytest.raises(ValueError, match=(
+        "^firefox-headless does not support JPEG output: Firefox .*"
+        "browser='firefox' for JPEG support\\.$"
+    )):
+        firefox.FirefoxHeadlessScreenshot().screenshot(
+            "about:blank", str(tmp_path), "page.jpg",
+        )
+
+
 def test_legacy_timeout_is_the_sum_of_the_timeouts(
     monkeypatch, tmp_path, legacy_browser,
 ):

@@ -88,9 +88,10 @@ class FirefoxHeadlessScreenshot(Browser):
         ext = os.path.splitext(output_file)[1].lower()
         if ext in ('.jpg', '.jpeg'):
             raise ValueError(
-                "FirefoxHeadlessScreenshot does not support JPEG output : "
+                "firefox-headless does not support JPEG output: "
                 "Firefox --screenshot always produces PNG. "
-                "Use a .png extension, or switch to browser='firefox-bidi' for JPEG support."
+                "Use a .png extension, or switch to browser='firefox' "
+                "for JPEG support."
             )
 
         if os.path.exists(input):
