@@ -9,13 +9,15 @@ from html2image import (
     ElementNotFoundError,
     CaptureTooLargeError,
 )
-from html2image.browsers import chrome_cdp, firefox_bidi
+from html2image.browsers import chrome_cdp, edge, firefox_bidi, search_utils
 from html2image.browsers.browser import PAGE_LOAD_TIMEOUT_HINT
 from websocket import WebSocketTimeoutException
 
 import json
+import logging
 import pickle
 import pytest
+import sys
 
 ERROR_CLASSES = [
     Html2ImageError,
@@ -126,6 +128,56 @@ def test_missing_browser_executable(monkeypatch, tmp_path, browser):
             browser=browser,
             browser_executable=str(tmp_path / "missing_browser.exe"),
         )
+
+
+EXECUTABLE_VARIABLES = [
+    ("chrome", "HTML2IMAGE_CHROME_BIN"),
+    ("chrome-headless", "CHROME_EXE"),
+    ("edge", "HTML2IMAGE_EDGE_BIN"),
+    ("edge-headless", "EDGE_EXE"),
+    ("firefox", "HTML2IMAGE_FIREFOX_BIN"),
+    ("firefox-headless", "FIREFOX_EXE"),
+]
+
+
+@pytest.fixture
+def executable_lookup(monkeypatch):
+    """Makes html2image read the executables in the environment variables,
+    with none of them set."""
+    for name in (
+        search_utils.CHROME_EXECUTABLE_ENV_VAR_CANDIDATES
+        + edge.EDGE_EXECUTABLE_ENV_VAR_CANDIDATES
+        + search_utils.FIREFOX_EXECUTABLE_ENV_VAR_CANDIDATES
+    ):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("HTML2IMAGE_TOGGLE_ENV_VAR_LOOKUP", "1")
+    return monkeypatch
+
+
+@pytest.mark.parametrize("browser, variable", EXECUTABLE_VARIABLES)
+def test_missing_executable_in_variable(
+    executable_lookup, tmp_path, browser, variable,
+):
+    missing = str(tmp_path / "missing_browser.exe")
+    executable_lookup.setenv(variable, missing)
+
+    with pytest.raises(BrowserNotFoundError) as excinfo:
+        Html2Image(browser=browser)
+
+    assert variable in str(excinfo.value)
+    assert repr(missing) in str(excinfo.value)
+
+
+@pytest.mark.parametrize("browser, variable", EXECUTABLE_VARIABLES)
+def test_executable_in_variable(executable_lookup, caplog, browser, variable):
+    # Any executable will do, as the browser is not started.
+    executable_lookup.setenv(variable, sys.executable)
+
+    with caplog.at_level(logging.INFO, logger="html2image"):
+        hti = Html2Image(browser=browser)
+
+    assert hti.browser.executable == sys.executable
+    assert f"given by the {variable} environment variable" in caplog.text
 
 
 # Edge runs the code of Chrome.
