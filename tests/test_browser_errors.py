@@ -30,6 +30,7 @@ from websocket import (
 
 import base64
 import json
+import logging
 import math
 import os
 import pytest
@@ -757,6 +758,25 @@ def test_firefox_is_connected_to_once_it_listens(monkeypatch, bidi_browser):
     ]
     assert bidi_browser._session_id == "session"
     assert bidi_browser._context_id == "tab"
+    assert bidi_browser._downloads_reported is True
+
+
+def test_firefox_that_refuses_the_download_event_is_used(
+    monkeypatch, bidi_browser, caplog,
+):
+    # Firefox 143 and older answer that the event is not valid.
+    _fake_start(
+        monkeypatch, bidi_browser,
+        [FakeFirefox(errors={"session.subscribe": "invalid argument"})],
+    )
+
+    with caplog.at_level(logging.DEBUG, logger=firefox_bidi.__name__):
+        bidi_browser._connect_ws()
+
+    assert bidi_browser._context_id == "tab"
+    assert bidi_browser._downloads_reported is False
+    assert "refused to report downloads" in caplog.text
+    assert "invalid argument" in caplog.text
 
 
 def test_firefox_is_asked_once_for_a_session(monkeypatch, bidi_browser):
@@ -797,6 +817,25 @@ def test_firefox_that_does_not_finish_starting_is_started_again(
 
     assert len(options) == 2
     assert stops == [1]
+
+
+def test_firefox_slow_to_answer_the_download_event_is_used(
+    monkeypatch, bidi_browser,
+):
+    # An unanswered session.subscribe is not a refusal of the event.
+    options = _fake_start(
+        monkeypatch, bidi_browser,
+        [FakeFirefox(unanswered={"session.subscribe"}), FakeFirefox()],
+    )
+    stops = []
+    monkeypatch.setattr(bidi_browser, "__exit__", lambda: stops.append(1))
+
+    bidi_browser._connect_ws()
+
+    assert bidi_browser._context_id == "tab"
+    assert bidi_browser._downloads_reported is True
+    assert len(options) == 1
+    assert stops == []
 
 
 def test_firefox_that_gave_a_session_is_not_started_again(
