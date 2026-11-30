@@ -272,6 +272,15 @@ def test_every_window_draws_its_page(tmp_path, browser, monkeypatch):
     assert all(state["drawn"] for state in states), states
 
 
+@pytest.mark.parametrize("browser", ["chrome", "edge"])
+def test_windows_start_blank(tmp_path, browser):
+    hti = _make_hti(browser, tmp_path)
+
+    # The first window is the page that the browser opened when it started.
+    with hti:
+        assert _pages(hti) == ["about:blank"] * MAX_CONCURRENCY
+
+
 @pytest.mark.parametrize("browser", ["chrome", "firefox"])
 def test_blocked_window_is_replaced(tmp_path, browser):
     # The blocked page will not load within this time.
