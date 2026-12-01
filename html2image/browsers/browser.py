@@ -38,14 +38,14 @@ PAGE_LOAD_TIMEOUT = 30
 # Added to the errors raised when one of these waits is over.
 START_TIMEOUT_HINT = (
     'If the browser is slow to start on this machine, pass a higher '
-    'browser_start_timeout to Html2Image(), or set the '
-    'HTML2IMAGE_BROWSER_START_TIMEOUT environment variable (the hti command '
-    'reads it too).'
+    'browser_start_timeout to Html2Image(), set the '
+    'HTML2IMAGE_BROWSER_START_TIMEOUT environment variable, or use '
+    '--browser-start-timeout with the hti command.'
 )
 PAGE_LOAD_TIMEOUT_HINT = (
     'If the page is slow to load, pass a higher page_load_timeout to '
-    'Html2Image(), or set the HTML2IMAGE_PAGE_LOAD_TIMEOUT environment '
-    'variable (the hti command reads it too).'
+    'Html2Image(), set the HTML2IMAGE_PAGE_LOAD_TIMEOUT environment '
+    'variable, or use --page-load-timeout with the hti command.'
 )
 
 
