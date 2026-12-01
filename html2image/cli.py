@@ -341,6 +341,12 @@ def check_usage(parser, args):
         for dest in PDF_CONFLICTS:
             if given(dest):
                 parser.error(f'{option_name(dest)} cannot be used with --pdf')
+        for name in args.save_as or []:
+            if not name.lower().endswith('.pdf'):
+                parser.error(
+                    f'{name}: --pdf only saves PDF files, give a name that '
+                    'ends with .pdf'
+                )
     else:
         for name in args.save_as or []:
             if name.lower().endswith('.pdf'):

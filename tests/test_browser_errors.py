@@ -667,7 +667,8 @@ class FakeFirefox(FakeWebSocket):
     """Answers each BiDi command as a started Firefox would.
 
     The commands in `errors` are answered with that error. Those in
-    `unanswered` are not answered, as if Firefox were too slow.
+    `unanswered` are not answered, as if Firefox were too slow. `waits`
+    holds each command waited for, with the number of seconds.
     """
 
     RESULTS = {
@@ -680,6 +681,11 @@ class FakeFirefox(FakeWebSocket):
         self.errors = errors or {}
         self.unanswered = unanswered
         self.methods = []
+        self.waits = []
+
+    def settimeout(self, timeout):
+        if timeout is not None:
+            self.waits.append((self.methods[-1], round(timeout)))
 
     def send(self, payload):
         command = json.loads(payload)
@@ -809,7 +815,7 @@ def test_firefox_that_does_not_finish_starting_is_started_again(
     monkeypatch.setattr(bidi_browser, "__exit__", lambda: stops.append(1))
 
     if error:
-        with pytest.raises(error, match="Timed out"):
+        with pytest.raises(error, match="did not finish starting"):
             bidi_browser._connect_ws()
     else:
         bidi_browser._connect_ws()
@@ -849,11 +855,98 @@ def test_firefox_that_gave_a_session_is_not_started_again(
     stops = []
     monkeypatch.setattr(bidi_browser, "__exit__", lambda: stops.append(1))
 
-    with pytest.raises(BrowserTimeoutError, match="Timed out"):
+    with pytest.raises(BrowserTimeoutError, match="did not finish starting"):
         bidi_browser._connect_ws()
 
     assert len(options) == 1
     assert stops == []
+
+
+START_TIMEOUT_ERROR = "Firefox did not finish starting within {:g} seconds. "
+
+
+@pytest.mark.parametrize("start_timeout, first_wait", [
+    (START_TIMEOUT, firefox_bidi.SESSION_TIMEOUT),
+    (300, firefox_bidi.SESSION_TIMEOUT),
+    (5, 5),
+])
+def test_second_firefox_is_waited_for_the_start_timeout(
+    monkeypatch, bidi_browser, start_timeout, first_wait,
+):
+    # The first Firefox is started again if it does not give a session
+    # within a few seconds, as it may never give it. The second one may only
+    # be slow, as on the first start on a new machine.
+    bidi_browser.start_timeout = start_timeout
+    first = FakeFirefox(unanswered={"session.new"})
+    second = FakeFirefox(unanswered={"session.new"})
+    _fake_start(monkeypatch, bidi_browser, [first, second])
+    monkeypatch.setattr(bidi_browser, "__exit__", lambda: None)
+
+    with pytest.raises(BrowserTimeoutError) as excinfo:
+        bidi_browser._connect_ws()
+
+    assert str(excinfo.value) == (
+        START_TIMEOUT_ERROR.format(start_timeout) + START_TIMEOUT_HINT
+    )
+    assert first.waits == [
+        ("session.status", first_wait), ("session.new", first_wait),
+    ]
+    assert second.waits == [
+        ("session.status", start_timeout), ("session.new", start_timeout),
+    ]
+
+
+@pytest.mark.parametrize("start_timeout, short_wait", [(300, 10), (5, 5)])
+def test_started_firefox_is_waited_for_the_start_timeout(
+    monkeypatch, bidi_browser, start_timeout, short_wait,
+):
+    bidi_browser.start_timeout = start_timeout
+    firefox = FakeFirefox(unanswered={"browsingContext.getTree"})
+    _fake_start(monkeypatch, bidi_browser, [firefox])
+
+    with pytest.raises(BrowserTimeoutError) as excinfo:
+        bidi_browser._connect_ws()
+
+    assert str(excinfo.value) == (
+        START_TIMEOUT_ERROR.format(start_timeout) + START_TIMEOUT_HINT
+    )
+    # session.subscribe keeps its 10 seconds at most: Firefox can start
+    # without its answer.
+    assert firefox.waits == [
+        ("session.status", short_wait), ("session.new", short_wait),
+        ("session.subscribe", short_wait),
+        ("browsingContext.getTree", start_timeout),
+    ]
+
+
+def test_windows_of_firefox_are_waited_for_the_start_timeout(
+    monkeypatch, bidi_browser,
+):
+    bidi_browser.start_timeout = 300
+    bidi_browser.max_concurrency = 2
+    firefox = FakeFirefox(unanswered={"browsingContext.create"})
+
+    class FakeConnection:
+        def __init__(self, ws):
+            pass
+
+        def channel(self):
+            return firefox
+
+    monkeypatch.setattr(
+        bidi_browser, "_connect_ws",
+        lambda: setattr(bidi_browser, "_ws", firefox),
+    )
+    monkeypatch.setattr(firefox_bidi, "_SharedConnection", FakeConnection)
+    monkeypatch.setattr(bidi_browser, "__exit__", lambda: None)
+
+    with pytest.raises(BrowserTimeoutError) as excinfo:
+        bidi_browser.__enter__()
+
+    assert str(excinfo.value) == (
+        START_TIMEOUT_ERROR.format(300) + START_TIMEOUT_HINT
+    )
+    assert firefox.waits == [("browsingContext.create", 300)]
 
 
 def test_firefox_that_exited_is_not_waited_for(monkeypatch, bidi_browser):
