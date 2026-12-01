@@ -92,7 +92,7 @@ Multiple arguments can be passed to the constructor:
 -   `add_doctype` : Start the pages built from `html_str` with `<!DOCTYPE html>`, so that browsers render them like any modern web page. html2image 2.x left it out, and browsers then fell back to an old compatibility mode. If your screenshots look different since version 3.0, pass False to get the old rendering back. Default is True.
 -   `max_concurrency` : Maximum number of screenshots or PDFs that can be made at the same time, from several threads. Only works with the `chrome`, `edge` and `firefox` browsers, inside a `with` block. Default is 1. See [Taking screenshots at the same time](#taking-screenshots-at-the-same-time).
 -   `isolate_pages` : Capture each page as if it were opened in a new private window, so that it will not see the cookies, cache or other data left by the other pages. Pass False to let the pages share them, which is a little faster, especially for pages of the same site. False only works with the `chrome`, `edge` and `firefox` browsers. Default is True. See [Sharing cookies and cache between pages](#sharing-cookies-and-cache-between-pages).
--   `browser_start_timeout` : Longest wait, in seconds, for a browser started by html2image to accept the connection. If it takes longer, html2image will raise `BrowserTimeoutError`. The steps after the connection will keep their own limits. Pass a higher value if the browser is slow to start on your machine, for example the first time on a new CI runner. Can also be set with the `HTML2IMAGE_BROWSER_START_TIMEOUT` environment variable, or with the `--browser-start-timeout` option of the `hti` command. The argument will take priority over the variable. Must be greater than 0 and at most 86400 seconds (one day): an invalid value, as an argument or in the variable, will raise `ValueError` when `Html2Image` is created. With the legacy `chrome-headless`, `edge-headless` and `firefox-headless` browsers, which start the browser and load the page in a single command, the sum of `browser_start_timeout` and `page_load_timeout` will be the longest wait for each image. If a screenshot takes longer, the browser will be stopped and html2image will raise `BrowserTimeoutError`. Default is 120 seconds.
+-   `browser_start_timeout` : Longest wait, in seconds, for a browser started by html2image to accept the connection. If it takes longer, html2image will raise `BrowserTimeoutError`. With Chrome and Edge, the steps after the connection will keep their own limits. With Firefox, each step of its start after the connection will also wait at most this long. Pass a higher value if the browser is slow to start on your machine, for example the first time on a new CI runner. Can also be set with the `HTML2IMAGE_BROWSER_START_TIMEOUT` environment variable, or with the `--browser-start-timeout` option of the `hti` command. The argument will take priority over the variable. Must be greater than 0 and at most 86400 seconds (one day): an invalid value, as an argument or in the variable, will raise `ValueError` when `Html2Image` is created. With the legacy `chrome-headless`, `edge-headless` and `firefox-headless` browsers, which start the browser and load the page in a single command, the sum of `browser_start_timeout` and `page_load_timeout` will be the longest wait for each image. If a screenshot takes longer, the browser will be stopped and html2image will raise `BrowserTimeoutError`. Default is 120 seconds.
 -   `page_load_timeout` : Longest wait, in seconds, for a page to finish loading. If it takes longer, html2image will raise `PageLoadTimeoutError`. Taking the screenshot or making the PDF will keep its own limits. Can also be set with the `HTML2IMAGE_PAGE_LOAD_TIMEOUT` environment variable, or with the `--page-load-timeout` option of the `hti` command. The argument will take priority over the variable. Must be greater than 0 and at most 86400 seconds (one day): an invalid value, as an argument or in the variable, will raise `ValueError` when `Html2Image` is created. With the legacy `chrome-headless`, `edge-headless` and `firefox-headless` browsers, which start the browser and load the page in a single command, the sum of `browser_start_timeout` and `page_load_timeout` will be the longest wait for each image. If a screenshot takes longer, the browser will be stopped and html2image will raise `BrowserTimeoutError`. Default is 30 seconds.
 
 Example:
@@ -421,7 +421,7 @@ An element too large for the browser will raise `CaptureTooLargeError`, even wit
 
 ### Save pages as PDF
 
-The `pdf()` method saves pages as PDF files instead of images. It takes the same sources as the `screenshot()` method (`url`, `html_file`, `css_file`, `html_str`, `css_str`, `other_file`) and the same `save_as`, and also returns a list of paths.
+The `pdf()` method saves pages as PDF files instead of images. It takes the same sources as the `screenshot()` method (`url`, `html_file`, `css_file`, `html_str`, `css_str`, `other_file`) and the same `save_as`, with names that end with `.pdf`, and also returns a list of paths.
 
 ```python
 hti.pdf(url='https://www.python.org', save_as='python_org.pdf')
@@ -472,7 +472,6 @@ hti.pdf(html_str=html, css_str=css, save_as='slides.pdf', paper_size='slide')
 *N.B.:*
 - *The `pdf()` method works with the `chrome` (default), `edge` and `firefox` browsers. It does not work with the legacy `chrome-headless`, `edge-headless` and `firefox-headless` browsers, which can only take screenshots: with them, `pdf()` raises a `ValueError` and creates no file.*
 - *Chrome and Firefox do not lay out a page in exactly the same way, so their PDFs of the same page can differ, for example in the number of pages. Firefox is also slower: a few seconds per PDF.*
-- *The `screenshot()` method refuses file names ending in `.pdf`: use the `pdf()` method instead.*
 
 ### Browser support
 
@@ -606,7 +605,7 @@ with Html2Image() as hti:
         try:
             hti.screenshot(url=url, save_as=f'page_{i}.png')
         except PageLoadError as error:
-            print(f'Skipped {url}: {error}')
+            print(f'Skipped {error}')  # The message will start with the URL.
 ```
 
 Any other error, such as a `BrowserError`, still stops the loop.

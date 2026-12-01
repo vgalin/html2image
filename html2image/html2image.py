@@ -25,7 +25,9 @@ from html2image.browsers.browser import (
     PAGE_LOAD_TIMEOUT, START_TIMEOUT,
     Browser, CDPBrowser, BiDiBrowser, ConcurrentBrowser,
 )
-from html2image.exceptions import CaptureTooLargeError, ElementNotFoundError
+from html2image.exceptions import (
+    CaptureTooLargeError, ElementNotFoundError, PageLoadError,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -216,7 +218,9 @@ class Html2Image():
               browser that html2image launched exits with an error code
               before accepting the connection, html2image will raise
               `BrowserError` without waiting.
-            + The steps after the connection will keep their own limits.
+            + With Chrome and Edge, the steps after the connection will
+              keep their own limits. With Firefox, each step of its start
+              after the connection will also wait at most this long.
             + If not given, the value of the
               ``HTML2IMAGE_BROWSER_START_TIMEOUT`` environment variable
               will be used, if it is set and not empty.
@@ -1283,7 +1287,8 @@ class Html2Image():
               'firefox', not 'chrome-headless', 'edge-headless' or
               'firefox-headless',
             + or if an option has an invalid value,
-            + or if `save_as` contains no filename.
+            + or if `save_as` contains no filename,
+            + or if a name given in `save_as` does not end with .pdf.
         """
         if not isinstance(self.browser, (CDPBrowser, BiDiBrowser)):
             raise ValueError(
@@ -1291,6 +1296,14 @@ class Html2Image():
                 'browsers, not with "chrome-headless", "edge-headless" or '
                 '"firefox-headless".'
             )
+
+        for name in [save_as] if isinstance(save_as, str) else save_as:
+            # Empty names are ignored, as in `_render()`.
+            if name and not str(name).lower().endswith('.pdf'):
+                raise ValueError(
+                    f'"{name}": pdf() only saves PDF files, give a name '
+                    'that ends with .pdf.'
+                )
 
         return self._render(
             html_str=html_str,
@@ -1389,10 +1402,12 @@ class Html2Image():
 
                 with self._temp_file(base_name + '.html') as html_filename:
                     self.load_str(content=content, as_filename=html_filename)
+                    # The page is named by its images: the path of the
+                    # temporary file would mean nothing to the user.
                     page_results.append(self._screenshot_page(
                         os.path.join(self.temp_path, html_filename),
                         names, current_size, selectors, selector_padding,
-                        browser_options,
+                        browser_options, ', '.join(names),
                     ))
 
             for screenshot_target in html_files + other_files:
@@ -1409,7 +1424,7 @@ class Html2Image():
                         page_results.append(self._screenshot_page(
                             os.path.join(self.temp_path, temp_filename),
                             names, current_size, selectors, selector_padding,
-                            browser_options,
+                            browser_options, screenshot_target,
                         ))
                 else:
                     raise FileNotFoundError(screenshot_target)
@@ -1420,7 +1435,7 @@ class Html2Image():
 
                 page_results.append(self._screenshot_page(
                     target_url, names, current_size, selectors, selector_padding,
-                    url_options,
+                    url_options, target_url,
                 ))
 
         screenshot_paths, missing, too_large, errors = [], [], [], []
@@ -1487,11 +1502,13 @@ class Html2Image():
 
     def _screenshot_page(
         self, input, names, size, selectors, selector_padding,
-        browser_options,
+        browser_options, page,
     ):
         """ Saves the page `input` as `names`, see `_render()`.
 
-        With `selectors`, `names` holds one name per selector.
+        With `selectors`, `names` holds one name per selector. The message
+        of a `PageLoadError` will start with `page`, which names the page
+        for the user.
 
         Returns
         -------
@@ -1502,29 +1519,32 @@ class Html2Image():
             + large to be captured with `full_page`, whose selector is
             + None.
         """
-        if not selectors:
-            try:
-                self.browser.screenshot(
-                    input=input,
-                    output_path=self.output_path,
-                    output_file=names[0],
-                    size=size,
-                    **browser_options,
-                )
-            except CaptureTooLargeError as error:
-                # As with a too large element, the other pages will be
-                # saved before the error is raised.
-                return [], [], [(None, names[0])], [error]
-            return [os.path.join(self.output_path, names[0])], [], [], []
+        try:
+            if not selectors:
+                try:
+                    self.browser.screenshot(
+                        input=input,
+                        output_path=self.output_path,
+                        output_file=names[0],
+                        size=size,
+                        **browser_options,
+                    )
+                except CaptureTooLargeError as error:
+                    # As with a too large element, the other pages will be
+                    # saved before the error is raised.
+                    return [], [], [(None, names[0])], [error]
+                return [os.path.join(self.output_path, names[0])], [], [], []
 
-        elements = list(zip(selectors, names))
-        missing, too_large = self.browser.screenshot(
-            input=input,
-            output_path=self.output_path,
-            size=size,
-            elements=elements,
-            selector_padding=selector_padding,
-        )
+            elements = list(zip(selectors, names))
+            missing, too_large = self.browser.screenshot(
+                input=input,
+                output_path=self.output_path,
+                size=size,
+                elements=elements,
+                selector_padding=selector_padding,
+            )
+        except PageLoadError as error:
+            raise type(error)(f'{page}: {error}') from error
         paths = [
             os.path.join(self.output_path, name)
             for selector, name in elements

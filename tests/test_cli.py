@@ -253,6 +253,11 @@ def test_cli_reads_paper_size_as_width_and_height(fake, hti):
         (HTML + ["--margin", "1cm"], "--margin only works with --pdf"),
         (HTML + ["-S", "page.PDF"], "page.PDF: add --pdf to save PDF files"),
         (
+            HTML + ["--pdf", "-S", "page.png"],
+            "page.png: --pdf only saves PDF files, give a name that ends "
+            "with .pdf",
+        ),
+        (
             HTML + ["--selector-padding", "4"],
             "--selector-padding only works with --selector",
         ),

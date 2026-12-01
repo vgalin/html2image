@@ -407,16 +407,35 @@ class FirefoxBiDi(BiDiBrowser, ConcurrentBrowser):
             raise BrowserError(f'BiDi error for id={message_id}: {message}')
         return message
 
+    def _start_expect_ok(self, message_id, timeout=None):
+        """Wait for the answer to a command sent while Firefox starts, see
+        `_bidi_expect_ok()`.
+
+        Wait at most `timeout` seconds, by default `start_timeout` seconds.
+        After the default wait, the error will tell how to wait longer.
+        """
+        if timeout is not None:
+            return self._bidi_expect_ok(message_id, timeout=timeout)
+        try:
+            return self._bidi_expect_ok(message_id, timeout=self.start_timeout)
+        except BrowserTimeoutError as error:
+            raise BrowserTimeoutError(
+                'Firefox did not finish starting within '
+                f'{self.start_timeout:g} seconds. {START_TIMEOUT_HINT}'
+            ) from error
+
     def _connect_ws(self):
         """Start Firefox, connect to its BiDi WebSocket and open a session.
 
         Firefox answers session.new once its first window has started.
         Sometimes that window never finishes starting, and Firefox never
-        answers. If Firefox does not give the session in time, it will be
-        closed, and started once more, with more time to answer.
+        answers. If Firefox does not give the session within
+        `SESSION_TIMEOUT` seconds, or `start_timeout` seconds if that is
+        less, it will be closed and started once more, with
+        `start_timeout` seconds to answer.
         """
         try:
-            self._start_session(SESSION_TIMEOUT)
+            self._start_session(min(SESSION_TIMEOUT, self.start_timeout))
         except BrowserTimeoutError:
             if self._ws is None or self._session_id is not None:
                 # Firefox did not accept the connection in time, or it gave
@@ -428,11 +447,12 @@ class FirefoxBiDi(BiDiBrowser, ConcurrentBrowser):
                 exc_info=True,
             )
             self.__exit__()
-            self._start_session(BIDI_TIMEOUT)
+            self._start_session()
 
-    def _start_session(self, timeout):
+    def _start_session(self, timeout=None):
         """Start Firefox, connect to its BiDi WebSocket and open a session,
-        waiting at most `timeout` seconds for it, see `_connect_ws()`.
+        waiting at most `timeout` seconds for the session, by default
+        `start_timeout` seconds, see `_connect_ws()`.
 
         The connection will be retried while Firefox starts, but not the
         session: Firefox keeps a session when its connection closes, and
@@ -473,13 +493,13 @@ class FirefoxBiDi(BiDiBrowser, ConcurrentBrowser):
         logger.debug('Connected to Firefox BiDi WebSocket.')
         self._new_session(timeout)
 
-    def _new_session(self, timeout):
+    def _new_session(self, timeout=None):
         status_id = self._bidi_send('session.status')
-        self._bidi_expect_ok(status_id, timeout=10)
+        self._start_expect_ok(status_id, timeout)
 
-        session_response = self._bidi_expect_ok(
+        session_response = self._start_expect_ok(
             self._bidi_send('session.new', capabilities={'alwaysMatch': {}}),
-            timeout=timeout,
+            timeout,
         )
         self._session_id = session_response['result']['sessionId']
 
@@ -492,7 +512,7 @@ class FirefoxBiDi(BiDiBrowser, ConcurrentBrowser):
         try:
             response = self._bidi_recv_until(
                 lambda m: m if m.get('id') == subscribe_id else None,
-                timeout=10,
+                timeout=min(10, self.start_timeout),
             )
         except BrowserTimeoutError:
             # Firefox may only be slow, and is taken for one that reports
@@ -508,11 +528,14 @@ class FirefoxBiDi(BiDiBrowser, ConcurrentBrowser):
                     response['error'], response.get('message'),
                 )
 
-        contexts = self._get_tree()
+        response = self._start_expect_ok(
+            self._bidi_send('browsingContext.getTree')
+        )
+        contexts = response['result'].get('contexts')
         if contexts:
             self._context_id = str(contexts[0]['context'])
         else:
-            self._context_id = self._create_context()
+            self._context_id = self._create_context(starting=True)
 
     def _get_tree(self, **options):
         response = self._bidi_expect_ok(
@@ -520,27 +543,37 @@ class FirefoxBiDi(BiDiBrowser, ConcurrentBrowser):
         )
         return list(response['result'].get('contexts', []))
 
-    def _create_context(self, kind='tab', **options):
-        response = self._bidi_expect_ok(
-            self._bidi_send('browsingContext.create', type=kind, **options),
-            timeout=20,
+    def _create_context(self, kind='tab', starting=False, **options):
+        """Open a tab or a window, and return its browsing context.
+
+        With `starting`, which is True while Firefox starts, the wait will
+        follow `start_timeout`, see `_start_expect_ok()`.
+        """
+        message_id = self._bidi_send(
+            'browsingContext.create', type=kind, **options
         )
+        if starting:
+            response = self._start_expect_ok(message_id)
+        else:
+            response = self._bidi_expect_ok(message_id, timeout=20)
         return str(response['result']['context'])
 
-    def _open_window(self, new_window=True):
+    def _open_window(self, new_window=True, starting=False):
         """Return a copy of this object, which will capture pages in a
         window of its own, through the shared connection.
 
         Without `new_window`, the window is the page that Firefox opened.
         A copy only captures pages, it never starts or stops Firefox, and
-        never uses its locks.
+        never uses its locks. `starting` is passed to `_create_context()`.
         """
         window = copy.copy(self)
         window._windows = None
         window._ws = self._connection.channel()
         if new_window:
             # A tab that is not in front would draw its page more slowly.
-            window._context_id = window._create_context('window')
+            window._context_id = window._create_context(
+                'window', starting=starting
+            )
         window._ws.context_id = window._context_id
         # The window, whichever tab it takes a screenshot in.
         window._window_context_id = window._context_id
@@ -954,7 +987,7 @@ class FirefoxBiDi(BiDiBrowser, ConcurrentBrowser):
                     self._ws = self._connection.channel()
                     # The first window is the page that Firefox opened.
                     self._windows = [
-                        self._open_window(new_window=index > 0)
+                        self._open_window(new_window=index > 0, starting=True)
                         for index in range(self.max_concurrency)
                     ]
                 return self

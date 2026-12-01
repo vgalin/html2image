@@ -1,4 +1,5 @@
 from html2image import Html2Image, BrowserError, CaptureTooLargeError
+from html2image import PageLoadError, PageLoadTimeoutError
 from html2image.browsers import chrome_cdp, chromium, firefox, firefox_bidi
 from html2image.browsers import _page_fit_common as page_fit
 from html2image.browsers.chrome_cdp import ChromeCDP
@@ -894,6 +895,36 @@ def test_too_high_jpeg_without_a_pixel_limit(monkeypatch, tmp_path):
         )
 
 
+@pytest.mark.parametrize("error", [
+    PageLoadTimeoutError("The page did not finish loading within 30 seconds."),
+    PageLoadError("Navigation failed: net::ERR_NAME_NOT_RESOLVED"),
+])
+@pytest.mark.parametrize("source, page", [
+    (dict(url="http://127.0.0.1:1/slow"), "http://127.0.0.1:1/slow"),
+    (dict(html_file="slow.html"), "slow.html"),
+    # The path of the temporary file would mean nothing to the user.
+    (dict(html_str="slow"), "slow.png"),
+    (dict(html_str="slow", selector=["h1", "p"]), "slow_0.png, slow_1.png"),
+], ids=["url", "file", "string", "selectors"])
+def test_page_that_did_not_load_is_named(
+    monkeypatch, tmp_path, error, source, page,
+):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "slow.html").write_text("slow")
+    hti = Html2Image(browser="chrome", output_path=str(tmp_path))
+
+    def screenshot(**kwargs):
+        raise error
+
+    monkeypatch.setattr(hti.browser, "screenshot", screenshot)
+
+    with pytest.raises(PageLoadError) as excinfo:
+        hti.screenshot(save_as="slow.png", **source)
+
+    assert type(excinfo.value) is type(error)
+    assert str(excinfo.value) == f"{page}: {error}"
+
+
 @pytest.mark.parametrize("save_as", ["../escaped.png", os.path.abspath("escaped.png")])
 def test_screenshot_save_as_path_writes_nothing(
     tmp_path, save_as, output_path
@@ -1289,6 +1320,39 @@ def test_screenshot_rejects_pdf(tmp_path, save_as):
         hti.screenshot(html_str=["Hello", "Hello"], save_as=save_as)
 
     assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize("save_as, name", [
+    ("page.png", "page.png"),
+    (["page.pdf", "page.png"], "page.png"),
+    # A name without extension would hide that the file is a PDF.
+    ("page", "page"),
+])
+def test_pdf_rejects_names_of_other_files(
+    monkeypatch, tmp_path, save_as, name,
+):
+    hti = Html2Image(
+        browser="chrome", output_path=str(tmp_path), disable_logging=True
+    )
+    printed = []
+    monkeypatch.setattr(
+        hti.browser, "screenshot", lambda **kwargs: printed.append(kwargs)
+    )
+
+    with pytest.raises(ValueError, match=(
+        f'^"{name}": pdf\\(\\) only saves PDF files'
+    )):
+        hti.pdf(html_str=["Hello", "Hello"], save_as=save_as)
+
+    assert printed == []
+
+
+@pytest.mark.parametrize("save_as", [[], "", ["", None]])
+def test_pdf_without_names(save_as):
+    hti = Html2Image(browser="chrome", disable_logging=True)
+
+    with pytest.raises(ValueError, match="save_as contains no filename"):
+        hti.pdf(html_str="Hello", save_as=save_as)
 
 
 def _pdf_page_sizes(path):
