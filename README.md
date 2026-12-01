@@ -92,8 +92,8 @@ Multiple arguments can be passed to the constructor:
 -   `add_doctype` : Start the pages built from `html_str` with `<!DOCTYPE html>`, so that browsers render them like any modern web page. html2image 2.x left it out, and browsers then fell back to an old compatibility mode. If your screenshots look different since version 3.0, pass False to get the old rendering back. Default is True.
 -   `max_concurrency` : Maximum number of screenshots or PDFs that can be made at the same time, from several threads. Only works with the `chrome`, `edge` and `firefox` browsers, inside a `with` block. Default is 1. See [Taking screenshots at the same time](#taking-screenshots-at-the-same-time).
 -   `isolate_pages` : Capture each page as if it were opened in a new private window, so that it will not see the cookies, cache or other data left by the other pages. Pass False to let the pages share them, which is a little faster, especially for pages of the same site. False only works with the `chrome`, `edge` and `firefox` browsers. Default is True. See [Sharing cookies and cache between pages](#sharing-cookies-and-cache-between-pages).
--   `browser_start_timeout` : Longest wait, in seconds, for a browser started by html2image to accept the connection. If it takes longer, html2image will raise `BrowserTimeoutError`. The steps after the connection will keep their own limits. Pass a higher value if the browser is slow to start on your machine, for example the first time on a new CI runner. Can also be set with the `HTML2IMAGE_BROWSER_START_TIMEOUT` environment variable, which is the way to change it with the `hti` command. The argument will take priority over the variable. Must be greater than 0 and at most 86400 seconds (one day): an invalid value, as an argument or in the variable, will raise `ValueError` when `Html2Image` is created. With the legacy `chrome-headless`, `edge-headless` and `firefox-headless` browsers, which start the browser and load the page in a single command, the sum of `browser_start_timeout` and `page_load_timeout` will be the longest wait for each image. If a screenshot takes longer, the browser will be stopped and html2image will raise `BrowserTimeoutError`. Default is 120 seconds.
--   `page_load_timeout` : Longest wait, in seconds, for a page to finish loading. If it takes longer, html2image will raise `PageLoadTimeoutError`. Taking the screenshot or making the PDF will keep its own limits. Can also be set with the `HTML2IMAGE_PAGE_LOAD_TIMEOUT` environment variable, which is the way to change it with the `hti` command. The argument will take priority over the variable. Must be greater than 0 and at most 86400 seconds (one day): an invalid value, as an argument or in the variable, will raise `ValueError` when `Html2Image` is created. With the legacy `chrome-headless`, `edge-headless` and `firefox-headless` browsers, which start the browser and load the page in a single command, the sum of `browser_start_timeout` and `page_load_timeout` will be the longest wait for each image. If a screenshot takes longer, the browser will be stopped and html2image will raise `BrowserTimeoutError`. Default is 30 seconds.
+-   `browser_start_timeout` : Longest wait, in seconds, for a browser started by html2image to accept the connection. If it takes longer, html2image will raise `BrowserTimeoutError`. The steps after the connection will keep their own limits. Pass a higher value if the browser is slow to start on your machine, for example the first time on a new CI runner. Can also be set with the `HTML2IMAGE_BROWSER_START_TIMEOUT` environment variable, or with the `--browser-start-timeout` option of the `hti` command. The argument will take priority over the variable. Must be greater than 0 and at most 86400 seconds (one day): an invalid value, as an argument or in the variable, will raise `ValueError` when `Html2Image` is created. With the legacy `chrome-headless`, `edge-headless` and `firefox-headless` browsers, which start the browser and load the page in a single command, the sum of `browser_start_timeout` and `page_load_timeout` will be the longest wait for each image. If a screenshot takes longer, the browser will be stopped and html2image will raise `BrowserTimeoutError`. Default is 120 seconds.
+-   `page_load_timeout` : Longest wait, in seconds, for a page to finish loading. If it takes longer, html2image will raise `PageLoadTimeoutError`. Taking the screenshot or making the PDF will keep its own limits. Can also be set with the `HTML2IMAGE_PAGE_LOAD_TIMEOUT` environment variable, or with the `--page-load-timeout` option of the `hti` command. The argument will take priority over the variable. Must be greater than 0 and at most 86400 seconds (one day): an invalid value, as an argument or in the variable, will raise `ValueError` when `Html2Image` is created. With the legacy `chrome-headless`, `edge-headless` and `firefox-headless` browsers, which start the browser and load the page in a single command, the sum of `browser_start_timeout` and `page_load_timeout` will be the longest wait for each image. If a screenshot takes longer, the browser will be stopped and html2image will raise `BrowserTimeoutError`. Default is 30 seconds.
 
 Example:
 ```python
@@ -622,71 +622,64 @@ Wrong arguments still raise the usual built-in exceptions: `ValueError` for an i
 The legacy `chrome-headless`, `edge-headless` and `firefox-headless` browsers cannot tell whether a page loaded: they never raise `PageLoadError`, and an error page sent by the server, such as a 404 page, will be saved like any other page. If the browser exits without saving an image, for example when Chrome or Edge cannot reach the page, `BrowserError` will be raised. If the browser has not exited after `browser_start_timeout` plus `page_load_timeout`, 150 seconds by default, the browser will be stopped and `BrowserTimeoutError` will be raised. This will happen, for example, when Firefox cannot reach the page. In both cases, an image saved earlier under the same name will be left as it was.
 
 ## Using the CLI
-HTML2image comes with a Command Line Interface which you can use to generate screenshots from files and URLs on the go. You can call it by typing `hti` or `html2image` into a terminal.
+html2image comes with a command line interface, to take screenshots and save PDF files from a terminal. You can call it by typing `hti` or `html2image`.
 
-
-**Example Usage (quick start):**  
 Screenshot a URL with a specific output name and size:
 ```bash
 hti --url https://example.com --save-as example_page.png --size 1280,720
 ```
 
-Screenshot multiple HTML files, applying a common CSS file, and saving with custom names:
+Screenshot two HTML files with a common CSS file:
 ```bash
 hti --html-file page1.html page2.html --css-file common_styles.css --save-as shot1.jpg shot2.jpg
 ```
 
-Screenshot an HTML string with a custom browser flags and verbose output:
+Capture a single element. Put the selector in quotes, as `#` starts a comment in most shells:
 ```bash
-hti --html-string "<h1>Test</h1><p>Content</p>" --custom-flags '--no-sandbox' -v
+hti --html-file page.html --selector "#card" --save-as card.png
 ```
 
-**Html2Image Instance Configuration:**
+Capture the whole page:
+```bash
+hti --url https://example.com --full-page --save-as full_page.png
+```
 
-These arguments configure the underlying `Html2Image` instance.
+Save a page as a PDF file:
+```bash
+hti --url https://example.com --pdf --save-as page.pdf --paper-size Letter
+```
 
-| Argument | Description | Example |
-|----------|-------------|---------|
-| `-h, --help` | Show the help message and exit. | `hti --help`  |
-| `-o, --output-path PATH` | Directory to save screenshots. (Default: current working directory)| `hti --url example.com -o my_images/`  |
-| `--browser BROWSER`| Browser to use. Choices: `chrome`, `chromium`, `google-chrome`, `google-chrome-stable`, `googlechrome`, `chrome-headless`, `edge`, `edge-cdp`, `edge-headless`, `chrome-cdp`, `chromium-cdp`, `firefox`, `mozilla-firefox`, `firefox-bidi`, `firefox-headless`. (Default: `chrome`)| `hti --url example.com --browser firefox` |
-| `--browser-executable EXECUTABLE_PATH` | Path to the browser executable. Auto-detected if not provided. | `hti --browser-executable /usr/bin/google-chrome-stable`|
-| `--cdp-port PORT`  | Fixed CDP port for CDP-enabled browsers (Chrome, Edge). (Default: automatic) | `hti --browser chrome --cdp-port 9222 --url example.com`  |
-| `--bidi-port PORT` | BiDi port for BiDi-enabled browsers (Firefox). (Default: auto-selected) | `hti --browser firefox --bidi-port 9333 --url example.com` |
-| `--temp-path TEMP_DIR_PATH` | Directory for temporary files. (Default: system temp directory in an `html2image` subfolder)  | `hti --html-file page.html --temp-path /my/tmp`|
-| `--keep-temp-files`| Do not delete temporary files after screenshot generation.| `hti --html-file page.html --keep-temp-files`  |
-| `--custom-flags [FLAG ...]` | Custom flags to pass to the browser (e.g., `'--no-sandbox' '--disable-gpu'`). If provided, these flags will be used. | `hti --url example.com --custom-flags '--no-sandbox' '--disable-gpu'` <br> `hti --url example.com --custom-flags '--no-sandbox --disable-gpu'` |
+Pass flags to the browser, one flag per `--custom-flags`, after an equals sign:
+```bash
+hti --html-string "<h1>Test</h1>" --custom-flags=--no-sandbox --custom-flags=--disable-gpu
+```
 
-**Screenshot Sources:**
+| Option | Description |
+|--------|-------------|
+| `-o, --output-path PATH` | Directory to save the files in. Default is the current directory. |
+| `--browser BROWSER` | Browser to use, see [Browser support](#browser-support). Default is `chrome`. |
+| `--browser-executable PATH` | Path to the browser executable. Found automatically if not given. |
+| `--cdp-port PORT`, `--bidi-port PORT` | Fixed port for Chrome and Edge (CDP), or for Firefox (BiDi). Chosen automatically if not given. |
+| `--temp-path PATH`, `--keep-temp-files` | Directory for temporary files, and keep them after use. |
+| `--custom-flags=FLAG` | Flag to pass to the browser, instead of its default flags. Repeat it for several flags. |
+| `--browser-start-timeout SECONDS`, `--page-load-timeout SECONDS` | Longest waits for the browser to start and for a page to load. |
+| `--allow-scripts-to-read-files` | Let JavaScript in your HTML read other files, see [Reading local files from JavaScript](#reading-local-files-from-javascript). |
+| `--no-add-doctype` | Do not start the pages of `--html-string` with `<!DOCTYPE html>`, as in html2image 2.x. |
+| `-U, --url URL ...` | URLs to capture, with their protocol (`https://`, `file://`). |
+| `--html-file FILE ...`, `--css-file FILE ...` | HTML files to capture, and CSS files used by them or by the HTML strings. |
+| `--html-string STRING ...`, `--css-string STRING ...` | HTML strings to capture, and CSS to apply to them. |
+| `-O, --other-file FILE ...` | Other files to capture, such as SVG files. |
+| `-S, --save-as FILENAME ...` | Names of the files to create. Missing names will be generated. |
+| `-s, --size W,H ...` | Size of the browser window, one for all the pages or one per page. Default is `1920,1080`. |
+| `--selector SELECTOR ...`, `--selector-padding PIXELS`, `--skip-missing` | Capture elements instead of the window, see [Capturing a single element from a page](#capturing-a-single-element-from-a-page). |
+| `--full-page`, `--full-page-profile PROFILE` | Capture each whole page, see [Full-page screenshots](#full-page-screenshots). |
+| `--pdf`, `--paper-size SIZE`, `--landscape`, `--margin MARGIN` | Save PDF files instead of images, see [Save pages as PDF](#save-pages-as-pdf). |
+| `-q, --quiet` | Hide the messages of the browser and the list of the created files. |
+| `-v, --verbose` | Show the options used and the command that starts the browser. |
 
-Specify what content to screenshot. At least one source type is required.
+Run `hti --help` to see all the options and their default values. Most options have the names of the parameters of the Python methods, such as `--skip-missing` for `skip_missing=True`.
 
-| Argument | Description | Example |
-|----------|-------------|---------|
-| `-U, --url [URL ...]` | URL(s) to screenshot. | `hti -U https://python.org https://example.com`|
-| `--html-file [FILE ...]` | HTML file(s) to screenshot. | `hti --html-file mypage.html another.html`  |
-| `--html-string [STRING ...]`| HTML string(s) to screenshot.  | `hti --html-string "<h1>Hello</h1>" "<h2>World</h2>"` |
-| `--css-file [FILE ...]`  | CSS file(s) to load. Used by HTML files or applied with HTML strings. | `hti --html-file page.html --css-file style1.css style2.css`  |
-| `--css-string [STRING ...]` | CSS string(s) to apply. Combined and used with HTML strings. | `hti --html-string "<h1>Hi</h1>" --css-string "body{color:red;}" "h1{font-size:40px;}"` |
-| `-O, --other-file [FILE ...]`  | Other file(s) to screenshot (e.g., SVG).| `hti -O star.svg`|
-
-**Screenshot Output Options:**
-
-Control how the screenshots are saved.
-
-| Argument | Description | Example |
-|----------|-------------|---------|
-| `-S, --save-as [FILENAME ...]` | Filename(s) for output images. If not provided or fewer names than items, names are auto-generated (e.g., `screenshot.png`, `screenshot_0.png`). | `hti -U python.org example.com -S py.png ex.png`  |
-| `-s, --size [W,H ...]`| Size(s) for screenshots as `Width,Height`. If one W,H pair is given, it applies to all screenshots. If multiple W,H pairs are given, they apply to corresponding screenshots sequentially; if fewer pairs than items, the last pair is repeated. If omitted, the library's default (1920,1080) is used. Width and height must be positive integers. | `hti -U python.org --size 800,600` <br> `hti -U python.org example.com -s 800,600 1024,768` |
-
-**General Options:**
-
-| Argument | Description | Example |
-|----------|-------------|---------|
-| `-q, --quiet`| Suppress stdout/stderr logs generated in the console by underlying browsers (sets `disable_logging=True`). | `hti -U python.org -q` |
-| `-v, --verbose` | Enable verbose output, including browser commands if supported by the browser handler.  | `hti -U python.org -v` |  
-
-<br>
+`hti` will exit with code 0 if all the files were saved, 1 if an error kept one or more of them from being saved, and 2 if the command was not written correctly.
 
 ### Using a Docker Container
 
