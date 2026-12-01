@@ -342,6 +342,31 @@ def test_files_of_shared_pages(make_hti, tmp_path, keep_temp_files):
     assert len(os.listdir(hti.temp_path)) == kept
 
 
+def test_page_file_that_cannot_be_removed(make_hti, monkeypatch, caplog):
+    hti, fake = make_hti()
+
+    # What Windows does while another program, such as an antivirus, has
+    # the file open.
+    def remove(path):
+        raise PermissionError(32, "The file is used by another process", path)
+
+    monkeypatch.setattr(os, "remove", remove)
+
+    paths = hti.screenshot(
+        html_str=["<p>page 1</p>", "<p>page 2</p>"], save_as=NAMES[:2],
+    )
+
+    # The second page is captured after the first one is left.
+    assert _images(hti) == NAMES[:2]
+    assert sorted(os.path.basename(path) for path in paths) == NAMES[:2]
+    pages = os.listdir(hti.temp_path)
+    assert len(pages) == 2
+    for page in pages:
+        [record] = [r for r in caplog.records if page in r.message]
+        assert record.levelname == "WARNING"
+        assert "which was left in place" in record.message
+
+
 def test_calls_from_two_threads(make_hti):
     hti, fake = make_hti()
     errors = []

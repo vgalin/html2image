@@ -1,5 +1,6 @@
 from ..exceptions import BrowserNotFoundError
 
+import logging
 import os
 import platform
 import shutil
@@ -11,6 +12,8 @@ try:
 except ImportError:
     # os is not Windows, and there is no need for winreg
     pass
+
+logger = logging.getLogger(__name__)
 
 ENV_VAR_LOOKUP_TOGGLE = 'HTML2IMAGE_TOGGLE_ENV_VAR_LOOKUP'
 
@@ -93,26 +96,43 @@ def get_command_origin(command):
     return None
 
 
-def find_first_defined_env_var(env_var_list, toggle):
-    '''
-    Returns the value of the first defined environment variable
-    encountered in the `env_var_list` list, but only if the
-    the `toggle` environment variableif defined.
+def find_executable_in_env(env_var_list, browser):
+    ''' Returns the executable given by the first variable of
+    `env_var_list` that is set and not empty, but only if the
+    `HTML2IMAGE_TOGGLE_ENV_VAR_LOOKUP` environment variable is set.
+    Otherwise returns None.
+
+    The executable can be a path or a command, such as 'chromium'.
 
     Parameters
     ----------
     - `env_var_list`: list[str]
-        + list of environment variable names
-    - `toggle`: str
-        + environment variable name
+        + names of the environment variables, in the order to read them
+    - `browser`: str
+        + name of the browser in the messages, such as 'Chrome'
 
-
+    Raises
+    ------
+    - `BrowserNotFoundError`
+        + If the variable gives neither an executable file nor a command
+          found in PATH.
     '''
-    if toggle in os.environ:
-        for env_var in env_var_list:
-            value = os.environ.get(env_var)
-            if value:
-                return value
+    if ENV_VAR_LOOKUP_TOGGLE not in os.environ:
+        return None
+    for env_var in env_var_list:
+        path = os.environ.get(env_var)
+        if path:
+            if not shutil.which(path):
+                raise BrowserNotFoundError(
+                    f'The {env_var} environment variable gives {path!r}, '
+                    'which is not an executable file or a command found '
+                    'in PATH.'
+                )
+            logger.info(
+                'Using the %s executable given by the %s environment '
+                'variable: %s', browser, env_var, path,
+            )
+            return path
     return None
 
 
@@ -143,16 +163,10 @@ def find_chrome(user_given_executable=None):
     """
 
     # try to find a chrome bin/exe in ENV
-    path_from_env = find_first_defined_env_var(
-        env_var_list=CHROME_EXECUTABLE_ENV_VAR_CANDIDATES,
-        toggle=ENV_VAR_LOOKUP_TOGGLE
+    path_from_env = find_executable_in_env(
+        CHROME_EXECUTABLE_ENV_VAR_CANDIDATES, 'Chrome'
     )
-
     if path_from_env:
-        print(
-            f'Found a potential chrome executable in the {path_from_env} '
-            f'environment variable:\n{path_from_env}\n'
-        )
         return path_from_env
 
     # if an executable is given, try to use it
@@ -286,16 +300,10 @@ def find_firefox(user_given_executable=None):
     """
 
     # try to find a firefox bin/exe in ENV
-    path_from_env = find_first_defined_env_var(
-        env_var_list=FIREFOX_EXECUTABLE_ENV_VAR_CANDIDATES,
-        toggle=ENV_VAR_LOOKUP_TOGGLE
+    path_from_env = find_executable_in_env(
+        FIREFOX_EXECUTABLE_ENV_VAR_CANDIDATES, 'Firefox'
     )
-
     if path_from_env:
-        print(
-            f'Found a potential Firefox executable in the {path_from_env} '
-            f'environment variable:\n{path_from_env}\n'
-        )
         return path_from_env
 
     # if an executable is given, try to use it

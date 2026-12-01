@@ -9,6 +9,7 @@ For feedback, usage and to learn more, see https://github.com/vgalin/html2image
 """
 
 import contextlib
+import logging
 import os
 import re
 import shutil
@@ -26,6 +27,7 @@ from html2image.browsers.browser import (
 )
 from html2image.exceptions import CaptureTooLargeError, ElementNotFoundError
 
+logger = logging.getLogger(__name__)
 
 browser_map = {
     # Chrome/Chromium - default to the CDP backend for correct viewport rendering.
@@ -469,11 +471,21 @@ class Html2Image():
         - `filename`: str
             + Filename of the file to be removed
             + (path is the temp_path directory)
+
+        A file that cannot be removed, for example on Windows while another
+        program has it open, will be left in place with a warning in the
+        log, so that `screenshot()` will still return the images.
         """
+        path = os.path.join(self.temp_path, filename)
         try:
-            os.remove(os.path.join(self.temp_path, filename))
+            os.remove(path)
         except FileNotFoundError:
             pass
+        except PermissionError as error:
+            logger.warning(
+                'Could not remove the temporary file %r, which was left in '
+                'place: %s', path, error.strerror,
+            )
 
     @contextlib.contextmanager
     def _temp_file(self, filename):
@@ -697,21 +709,29 @@ class Html2Image():
         ['a.png', 'b.png']
         """
 
-        # get rid of anything that is not a string
-        save_as = [name for name in save_as if isinstance(name, str)]
+        # get rid of anything that is not a string, and of empty strings
+        save_as = [name for name in save_as if isinstance(name, str) and name]
 
         if desired_length <= len(save_as):
             return save_as
 
+        if not save_as:
+            raise ValueError(
+                'save_as contains no filename. Give at least one filename.'
+            )
+
         missing_name_count = desired_length - len(save_as)
-        filename, extention = save_as[-1].split('.')
+        # 'v1.2.png' gives 'v1.2_0.png', and 'page' gives 'page_0'
+        filename, dot, extension = save_as[-1].rpartition('.')
+        if not dot:
+            filename, extension = extension, ''
 
         # remove last object as it will be replaced
-        # from filename.extention to filename_0.extention
+        # from filename.extension to filename_0.extension
         save_as.pop()
 
         save_as.extend([
-            f'{filename}_{i}.{extention}'
+            f'{filename}_{i}{dot}{extension}'
             for i in range(missing_name_count + 1)
         ])
 
@@ -1075,6 +1095,7 @@ class Html2Image():
             + installed.
         - `ValueError`
             + If a name given in `save_as` is a path and not a filename,
+            + or if `save_as` contains no filename,
             + or if a name given in `save_as` ends with .pdf: use the
             + `pdf()` method instead,
             + or if `selector` is used with 'chrome-headless',
@@ -1261,7 +1282,8 @@ class Html2Image():
             + If the browser cannot print to PDF: use 'chrome', 'edge' or
               'firefox', not 'chrome-headless', 'edge-headless' or
               'firefox-headless',
-            + or if an option has an invalid value.
+            + or if an option has an invalid value,
+            + or if `save_as` contains no filename.
         """
         if not isinstance(self.browser, (CDPBrowser, BiDiBrowser)):
             raise ValueError(

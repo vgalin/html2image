@@ -1,13 +1,11 @@
 from .chromium import ChromiumHeadless
-from .search_utils import get_command_origin, find_first_defined_env_var
+from .search_utils import get_command_origin, find_executable_in_env
 from ..exceptions import BrowserNotFoundError
 
 import subprocess
 import os
 import shutil
 import platform
-
-ENV_VAR_LOOKUP_TOGGLE = 'HTML2IMAGE_TOGGLE_ENV_VAR_LOOKUP'
 
 CHROME_EXECUTABLE_ENV_VAR_CANDIDATES = [
     'HTML2IMAGE_CHROME_BIN',
@@ -43,16 +41,10 @@ def _find_chrome(user_given_executable=None):
     """
 
     # try to find a chrome bin/exe in ENV
-    path_from_env = find_first_defined_env_var(
-        env_var_list=CHROME_EXECUTABLE_ENV_VAR_CANDIDATES,
-        toggle=ENV_VAR_LOOKUP_TOGGLE
+    path_from_env = find_executable_in_env(
+        CHROME_EXECUTABLE_ENV_VAR_CANDIDATES, 'Chrome'
     )
-
     if path_from_env:
-        print(
-            f'Found a potential chrome executable in the {path_from_env} '
-            f'environment variable:\n{path_from_env}\n'
-        )
         return path_from_env
 
     # if an executable is given, try to use it

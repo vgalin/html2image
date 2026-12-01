@@ -1,13 +1,11 @@
 from .chromium import ChromiumHeadless
-from .search_utils import get_command_origin, find_first_defined_env_var
+from .search_utils import get_command_origin, find_executable_in_env
 from ..exceptions import BrowserNotFoundError
 
 import subprocess
 import platform
 import os
 import shutil
-
-ENV_VAR_LOOKUP_TOGGLE = 'HTML2IMAGE_TOGGLE_ENV_VAR_LOOKUP'
 
 EDGE_EXECUTABLE_ENV_VAR_CANDIDATES = [
     'HTML2IMAGE_EDGE_BIN',
@@ -43,16 +41,10 @@ def _find_edge(user_given_executable=None):
     """
 
     # try to find a edge bin/exe in ENV
-    path_from_env = find_first_defined_env_var(
-        env_var_list=EDGE_EXECUTABLE_ENV_VAR_CANDIDATES,
-        toggle=ENV_VAR_LOOKUP_TOGGLE
+    path_from_env = find_executable_in_env(
+        EDGE_EXECUTABLE_ENV_VAR_CANDIDATES, 'Edge'
     )
-
     if path_from_env:
-        print(
-            f'Found a potential edge executable in the {path_from_env} '
-            f'environment variable:\n{path_from_env}\n'
-        )
         return path_from_env
 
     # if an executable is given, try to use it
