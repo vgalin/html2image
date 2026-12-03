@@ -49,6 +49,11 @@ TIMEOUT_ERRORS = (TimeoutError, socket.timeout, WebSocketTimeoutException)
 # `ChromeCDP._connect_ws()`.
 CONNECT_TIMEOUT = 15
 
+# Seconds to wait between two attempts to connect to the browser. Chrome
+# and Edge are often ready within a few tenths of a second, and a failed
+# attempt costs almost nothing.
+CONNECT_RETRY_DELAY = 0.1
+
 # When its certificate verifier changes, Chrome stops using its open HTTP/2
 # connections and fails their pending requests with this error. The page
 # is then loaded once more, over a new connection.
@@ -236,7 +241,6 @@ class ChromeCDP(CDPBrowser, ConcurrentBrowser):
 
         timeout = self.start_timeout if launched else CONNECT_TIMEOUT
         deadline = time.monotonic() + timeout
-        retry_delay = 0.5
 
         while True:
             try:
@@ -304,9 +308,9 @@ class ChromeCDP(CDPBrowser, ConcurrentBrowser):
                     raise BrowserTimeoutError(message) from error
                 logger.debug(
                     'CDP connection attempt failed: %s. Retrying in %.1fs...',
-                    error, retry_delay,
+                    error, CONNECT_RETRY_DELAY,
                 )
-                time.sleep(retry_delay)
+                time.sleep(CONNECT_RETRY_DELAY)
 
     def _find_browser_pid(self):
         """Return the process ID of the browser, or None if Chrome does not

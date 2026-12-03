@@ -1222,6 +1222,30 @@ def test_chrome_start_timeout_can_be_set(monkeypatch, cdp_browser):
     assert str(excinfo.value).endswith(START_TIMEOUT_HINT)
 
 
+def test_connection_is_retried_soon_while_chrome_starts(
+    monkeypatch, cdp_browser,
+):
+    # Chrome answers from 0.25 seconds on, as it often does. Its first
+    # answer should not wait until 0.5 seconds.
+    now = _fake_chrome_start(
+        monkeypatch, cdp_browser, port=9222, answer_at=0.25,
+    )
+    get = chrome_cdp.requests.get
+    answers = []
+
+    def get_and_note_answer(url, **kwargs):
+        answer = get(url, **kwargs)
+        answers.append(now[0])
+        return answer
+
+    monkeypatch.setattr(chrome_cdp.requests, "get", get_and_note_answer)
+
+    with pytest.raises(BrowserTimeoutError):
+        cdp_browser._connect_ws()
+
+    assert 0.25 <= answers[0] < 0.4
+
+
 def test_chrome_wait_after_its_answer_cannot_be_set(monkeypatch, cdp_browser):
     # The 15 seconds after Chrome answered do not depend on start_timeout,
     # so the error does not tell to change it.
