@@ -351,7 +351,7 @@ For ease of use, some flags are set by default. However default flags are not us
 # Taking a look at the default flags (default Chrome/CDP backend)
 >>> hti = Html2Image()
 >>> hti.browser.flags
-['--hide-scrollbars']
+['--hide-scrollbars', '--disable-background-networking', '--disable-component-update', '--disable-features=PreconnectToSearch']
 
 # Legacy Chrome CLI backend
 >>> legacy = Html2Image(browser='chrome-headless')
@@ -368,6 +368,8 @@ For ease of use, some flags are set by default. However default flags are not us
 >>> hti.browser.flags
 ['--a', '--b']
 ```
+
+With the `chrome` and `edge` browsers, the last three default flags will keep the browser from checking for updates of its components and connecting to its search engine in advance each time it starts.
 
 ### Capturing a single element from a page
 
