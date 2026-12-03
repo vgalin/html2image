@@ -92,10 +92,12 @@ class FakeChrome(FakeWebSocket):
         super().__init__()
         self.navigations = list(navigations)
         self.methods = []
+        self.commands = []
 
     def send(self, payload):
         command = json.loads(payload)
         self.methods.append(command["method"])
+        self.commands.append(command)
         answer = {"id": command["id"], "result": {}}
         if command["method"] == "Page.navigate":
             answer = {"id": command["id"], **self.navigations.pop(0)}
@@ -398,6 +400,69 @@ def test_cdp_file_error_is_not_wrapped(cdp_browser, tmp_path):
             str(tmp_path / "missing_folder" / "page.png"),
             {"x": 0, "y": 0, "width": 10, "height": 10},
         )
+
+
+TRANSPARENT = {"r": 0, "g": 0, "b": 0, "a": 0}
+WHITE = {"r": 255, "g": 255, "b": 255, "a": 1}
+HALF_RED = {"r": 255, "g": 0, "b": 0, "a": 128 / 255}
+
+
+@pytest.mark.parametrize("flags, image, color", [
+    ([], "page.png", TRANSPARENT),
+    ([], "page.jpg", None),
+    (["--default-background-color=FF000080"], "page.png", HALF_RED),
+    (["--default-background-color=FFFFFF"], "page.png", WHITE),
+    # A JPEG image has no transparency: the color is put on white, as
+    # the tiles of a full page are.
+    (
+        ["--default-background-color=ff000080"], "page.jpg",
+        {"r": 255, "g": 127, "b": 127, "a": 1},
+    ),
+    (["--default-background-color=00000000"], "page.jpg", WHITE),
+])
+def test_cdp_capture_background_color(
+    cdp_browser, tmp_path, flags, image, color
+):
+    cdp_browser.flags = flags
+    cdp_browser._ws = FakeChrome()
+
+    cdp_browser._capture(
+        str(tmp_path / image), {"x": 0, "y": 0, "width": 10, "height": 10}
+    )
+
+    override = "Emulation.setDefaultBackgroundColorOverride"
+    capture = "Page.captureScreenshot"
+    assert cdp_browser._ws.commands[0]["params"].get("color") == color
+    if color:
+        # The color is removed after the capture.
+        assert cdp_browser._ws.methods == [override, capture, override]
+        assert cdp_browser._ws.commands[2]["params"] == {}
+    else:
+        # The override of an earlier capture is removed before it.
+        assert cdp_browser._ws.methods == [override, capture]
+
+
+def test_cdp_browser_is_killed_after_a_failed_connection(
+    monkeypatch, cdp_browser
+):
+    # On Windows, Edge hands over to another process and exits, so only
+    # its process ID, which Chrome gave, can stop the browser.
+    monkeypatch.setattr(
+        chrome_cdp, "os", type("FakeOs", (), {"name": "nt", "path": os.path})
+    )
+    commands = []
+    monkeypatch.setattr(
+        chrome_cdp.subprocess, "run",
+        lambda command, **kwargs: commands.append(command),
+    )
+    cdp_browser.proc = FakeFirefoxProcess(returncode=0)
+    cdp_browser._browser_pid = 1234
+    # The connection failed: `_connect_ws()` closed the WebSocket.
+    cdp_browser._ws = None
+
+    cdp_browser.__exit__()
+
+    assert commands == [["taskkill", "/PID", "1234", "/T", "/F"]]
 
 
 # Part C: with Firefox, a URL that starts a download is a PageLoadError.

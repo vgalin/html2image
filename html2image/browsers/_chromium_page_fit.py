@@ -345,7 +345,7 @@ def capture_full_page(browser, output_path, output_file, width,
     those of `Html2Image.screenshot()`, already checked.
     """
     output_format = output_format_from_filename(output_file)
-    transparent_background = restart = False
+    background_set = restart = False
     hidden_registry = None
     try:
         _sleep_ms(browser, 250)
@@ -360,13 +360,14 @@ def capture_full_page(browser, output_path, output_file, width,
         _scroll_to(browser, 0)
         overlay_count = browser._evaluate(OVERLAY_COUNT_JS)
 
-        if output_format == 'png':
+        color = browser._background_color(output_format)
+        if color:
             _send(
                 browser,
                 'Emulation.setDefaultBackgroundColorOverride',
-                color={'r': 0, 'g': 0, 'b': 0, 'a': 0},
+                color=color,
             )
-            transparent_background = True
+            background_set = True
 
         if fixed_elements == 'hide':
             hidden_registry = '__h2i_page_fit_%s' % uuid.uuid4().hex
@@ -409,7 +410,7 @@ def capture_full_page(browser, output_path, output_file, width,
             lambda: _scroll_to(browser, 0),
             lambda: _restore_overlays(browser, hidden_registry),
         ]
-        if transparent_background:
+        if background_set:
             cleanups += [
                 lambda: _send(
                     browser, 'Emulation.setDefaultBackgroundColorOverride'

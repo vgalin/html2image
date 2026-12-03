@@ -24,6 +24,7 @@ import json
 import logging
 import os
 from pathlib import Path
+import re
 import socket
 import subprocess
 import tempfile
@@ -61,7 +62,20 @@ CERT_VERIFIER_CHANGED = 'net::ERR_CERT_VERIFIER_CHANGED'
 
 # Chrome only honors this flag along with its `--screenshot` flag, so the
 # CDP backend reads its value and applies it through the protocol instead.
-VIRTUAL_TIME_BUDGET_FLAG = '--virtual-time-budget='
+VIRTUAL_TIME_BUDGET_FLAG = '--virtual-time-budget'
+
+# With this flag, or one of the next ones, headless Chrome runs a command
+# on its start page instead of opening it in a tab, and html2image could
+# not open any tab either. The color is applied through the protocol
+# instead, see `_background_color()`.
+DEFAULT_BACKGROUND_COLOR_FLAG = '--default-background-color'
+COMMAND_FLAGS = (
+    '--dump-dom',
+    '--no-pdf-header-footer',
+    '--print-to-pdf',
+    '--screenshot',
+    '--timeout',
+)
 
 # With several windows, on macOS, a page waited more than 30 seconds for
 # Chrome to draw it. These flags keep Chrome from treating the pages of
@@ -182,6 +196,23 @@ class ChromeCDP(CDPBrowser, ConcurrentBrowser):
         if self._user_data_dir is not None:
             return  # Already started
 
+        for flag in self.flags:
+            name, _, value = flag.partition('=')
+            if name in COMMAND_FLAGS:
+                raise ValueError(
+                    f"The {name} flag cannot be used with browser='chrome' "
+                    "or 'edge', because it stops html2image from capturing "
+                    'the page.'
+                )
+            if name == VIRTUAL_TIME_BUDGET_FLAG and not value.isdecimal():
+                raise ValueError(
+                    f'The --virtual-time-budget flag was given {value!r}, '
+                    'but it expects a number of milliseconds, such as '
+                    '--virtual-time-budget=5000.'
+                )
+        # A wrong color is reported before Chrome starts.
+        self._background_color('png')
+
         self._user_data_dir = tempfile.mkdtemp(prefix='html2image_cdp_')
         self._current_port = self.cdp_port
 
@@ -195,7 +226,9 @@ class ChromeCDP(CDPBrowser, ConcurrentBrowser):
 
         launch_flags = [
             flag for flag in self.flags
-            if not flag.startswith(VIRTUAL_TIME_BUDGET_FLAG)
+            if flag.partition('=')[0] not in (
+                VIRTUAL_TIME_BUDGET_FLAG, DEFAULT_BACKGROUND_COLOR_FLAG
+            )
         ]
         if '--remote-allow-origins=*' not in launch_flags:
             launch_flags.append('--remote-allow-origins=*')
@@ -722,8 +755,42 @@ class ChromeCDP(CDPBrowser, ConcurrentBrowser):
     def _virtual_time_budget(self):
         """Return the value of the `--virtual-time-budget` flag, if set."""
         for flag in self.flags:
-            if flag.startswith(VIRTUAL_TIME_BUDGET_FLAG):
-                return int(flag[len(VIRTUAL_TIME_BUDGET_FLAG):])
+            name, _, value = flag.partition('=')
+            if name == VIRTUAL_TIME_BUDGET_FLAG:
+                return int(value)
+        return None
+
+    def _background_color(self, capture_format):
+        """Return the color that an image in `capture_format` will have
+        where the page has no background, as CDP takes it.
+
+        It is the color of the `--default-background-color` flag, if set.
+        JPEG images have no transparency: the color will then be put on
+        white, as the tiles of a full page are, see `stitch_tiles()`.
+        Without the flag, PNG images will be transparent, and JPEG images
+        will be white, as Chrome draws pages, which is returned as None.
+        """
+        for flag in self.flags:
+            name, _, value = flag.partition('=')
+            if name == DEFAULT_BACKGROUND_COLOR_FLAG:
+                # As with Chrome, in hexadecimal.
+                if not re.fullmatch('[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?', value):
+                    raise ValueError(
+                        'The --default-background-color flag was given '
+                        f'{value!r}, but it expects a hexadecimal color '
+                        '(RRGGBB or RRGGBBAA), such as '
+                        '--default-background-color=FFFFFF.'
+                    )
+                red, green, blue, alpha = bytes.fromhex(value.ljust(8, 'F'))
+                if capture_format == 'jpeg':
+                    red, green, blue = (
+                        255 - (255 - channel) * alpha // 255
+                        for channel in (red, green, blue)
+                    )
+                    alpha = 255
+                return {'r': red, 'g': green, 'b': blue, 'a': alpha / 255}
+        if capture_format == 'png':
+            return {'r': 0, 'g': 0, 'b': 0, 'a': 0}
         return None
 
     def _spend_virtual_time(self, budget):
@@ -793,16 +860,16 @@ class ChromeCDP(CDPBrowser, ConcurrentBrowser):
 
         ext = os.path.splitext(output_file_path)[1].lower()
         capture_format = 'jpeg' if ext in ('.jpg', '.jpeg') else 'png'
-        transparent_bg_set = False
-        if capture_format == 'png':
+        color = self._background_color(capture_format)
+        background_set = False
+        if color:
             bg_id = self.cdp_send(
-                'Emulation.setDefaultBackgroundColorOverride',
-                color={'r': 0, 'g': 0, 'b': 0, 'a': 0},
+                'Emulation.setDefaultBackgroundColorOverride', color=color,
             )
             self._wait_for_result(bg_id)
-            transparent_bg_set = True
+            background_set = True
         else:
-            # Ensure no transparent override is active for JPEG captures.
+            # Ensure no override of an earlier capture is active.
             bg_id = self.cdp_send(
                 'Emulation.setDefaultBackgroundColorOverride'
             )
@@ -819,7 +886,7 @@ class ChromeCDP(CDPBrowser, ConcurrentBrowser):
             )
             screenshot_result = self._wait_for_result(screenshot_id)
         finally:
-            if transparent_bg_set:
+            if background_set:
                 try:
                     clear_id = self.cdp_send(
                         'Emulation.setDefaultBackgroundColorOverride'
@@ -1053,6 +1120,10 @@ class ChromeCDP(CDPBrowser, ConcurrentBrowser):
             finally:
                 self._ws = None
                 self._session_id = None
+        elif os.name == 'nt':
+            # The connection failed, see `_connect_ws()`, and the launched
+            # process may have already exited, as with Edge.
+            self._kill_browser()
 
         # Terminate the Chrome process
         if self.proc is not None and self.proc.poll() is None:

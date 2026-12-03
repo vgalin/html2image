@@ -208,6 +208,46 @@ class FakeBrowser:
     def _set_viewport(self, width, height):
         pass
 
+    def _background_color(self, capture_format):
+        """See `ChromeCDP._background_color()`, without its flag."""
+        return TRANSPARENT if capture_format == "png" else None
+
+
+TRANSPARENT = {"r": 0, "g": 0, "b": 0, "a": 0}
+WHITE = {"r": 255, "g": 255, "b": 255, "a": 1}
+
+
+def test_chromium_full_page_background_color(monkeypatch, tmp_path):
+    # The color of the --default-background-color flag.
+    browser = FakeBrowser()
+    formats = []
+    browser._background_color = lambda capture_format: (
+        formats.append(capture_format) or WHITE
+    )
+    calls = []
+    for name, value in [
+        ("_sleep_ms", lambda *args: None),
+        ("_settled_document_height", lambda *args: 1000),
+        ("_send", lambda browser, method, **kwargs: calls.append(
+            (method, kwargs)
+        )),
+        ("_capture", lambda *args, **kwargs: b"image"),
+        ("_wait_for_paint", lambda *args, **kwargs: None),
+    ]:
+        monkeypatch.setattr(chromium_page_fit, name, value)
+
+    chromium_page_fit.capture_full_page(
+        browser, str(tmp_path), "page.jpg", 1280, 720, profile="fast",
+    )
+
+    overrides = [
+        kwargs for method, kwargs in calls
+        if method == "Emulation.setDefaultBackgroundColorOverride"
+    ]
+    assert formats == ["jpeg"]
+    # The color is removed after the capture.
+    assert overrides == [{"color": WHITE}, {}]
+
 
 def _fake_firefox_page(monkeypatch, height):
     def no_tiles(*args, **kwargs):
