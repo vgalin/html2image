@@ -98,11 +98,27 @@ class ChromeCDP(CDPBrowser, ConcurrentBrowser):
             self.flags = [
                 '--hide-scrollbars',
                 # Chrome and Edge would otherwise make background connections
-                # at each start, for example to check for component updates
-                # and to connect to their search engine in advance.
+                # at each start, for example to check for component updates,
+                # to connect to their search engine in advance and to ask a
+                # server for the time. In Chrome, the time received changes
+                # the certificate verifier and can make a page load twice,
+                # see CERT_VERIFIER_CHANGED.
                 '--disable-background-networking',
                 '--disable-component-update',
-                '--disable-features=PreconnectToSearch',
+                '--disable-features=PreconnectToSearch,'
+                'NetworkTimeServiceQuerying',
+                # Built-in extensions that run in the background use memory,
+                # especially in Edge. With them turned off, pages will only
+                # find the speech synthesis voices installed on the system.
+                '--disable-component-extensions-with-background-pages',
+                # Chrome and Edge will write their shared memory to /tmp
+                # instead of /dev/shm, which is often too small in Docker
+                # containers on Linux.
+                '--disable-dev-shm-usage',
+                # Without these two flags, the keyring on Linux or the
+                # keychain on macOS could ask for a password.
+                '--password-store=basic',
+                '--use-mock-keychain',
             ]
         else:
             self.flags = [flags] if isinstance(flags, str) else flags

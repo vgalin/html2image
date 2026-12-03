@@ -162,7 +162,7 @@ def test_skia_graphite_disabled_on_windows(
     "custom_flags, expected",
     [(None, True), (["--proxy-server=http://127.0.0.1:8080"], False)],
 )
-def test_background_networking_disabled_by_default(
+def test_default_flags_replaced_by_custom_flags(
     monkeypatch, browser, custom_flags, expected
 ):
     commands = []
@@ -179,7 +179,11 @@ def test_background_networking_disabled_by_default(
     for flag in (
         "--disable-background-networking",
         "--disable-component-update",
-        "--disable-features=PreconnectToSearch",
+        "--disable-features=PreconnectToSearch,NetworkTimeServiceQuerying",
+        "--disable-component-extensions-with-background-pages",
+        "--disable-dev-shm-usage",
+        "--password-store=basic",
+        "--use-mock-keychain",
     ):
         assert (flag in commands[0]) is expected
 
