@@ -188,6 +188,64 @@ def test_default_flags_replaced_by_custom_flags(
         assert (flag in commands[0]) is expected
 
 
+@pytest.mark.parametrize("browser", ["chrome", "edge"])
+def test_default_background_color_is_not_given_to_the_browser(
+    monkeypatch, browser
+):
+    commands = []
+
+    def fake_popen(command, **kwargs):
+        commands.append(command)
+        return FakeProcess()
+
+    hti = Html2Image(
+        browser=browser,
+        custom_flags=[
+            "--default-background-color=FFFFFF", "--hide-scrollbars",
+        ],
+    )
+    monkeypatch.setattr(chrome_cdp.subprocess, "Popen", fake_popen)
+    hti.browser._start_chrome()
+    hti.browser.__exit__()
+
+    # With this flag, the browser would never wait for html2image. The color
+    # is applied to each capture instead.
+    assert not any(
+        arg.startswith("--default-background-color") for arg in commands[0]
+    )
+    assert "--hide-scrollbars" in commands[0]
+
+
+@pytest.mark.parametrize("browser", ["chrome", "edge"])
+@pytest.mark.parametrize("flag, message", [
+    ("--screenshot", "--screenshot flag"),
+    ("--screenshot=page.png", "--screenshot flag"),
+    ("--print-to-pdf", "--print-to-pdf flag"),
+    ("--dump-dom", "--dump-dom flag"),
+    ("--no-pdf-header-footer", "--no-pdf-header-footer flag"),
+    ("--timeout=1000", "--timeout flag"),
+    ("--default-background-color=white", "RRGGBB or RRGGBBAA"),
+    ("--default-background-color=FFF", "RRGGBB or RRGGBBAA"),
+    ("--default-background-color", "RRGGBB or RRGGBBAA"),
+    ("--virtual-time-budget", "number of milliseconds"),
+    ("--virtual-time-budget=", "number of milliseconds"),
+])
+def test_flags_that_stop_the_browser_are_refused(
+    monkeypatch, tmp_path, browser, flag, message
+):
+    def fake_popen(command, **kwargs):
+        raise AssertionError("the browser should not be started")
+
+    hti = Html2Image(
+        browser=browser, output_path=str(tmp_path), custom_flags=[flag]
+    )
+    monkeypatch.setattr(chrome_cdp.subprocess, "Popen", fake_popen)
+
+    with pytest.raises(ValueError, match=re.escape(message)):
+        hti.screenshot(url="about:blank")
+    assert hti.browser._user_data_dir is None
+
+
 def _save_screenshot(command):
     """Creates an empty file where the legacy browser run by `command`
     would save its image."""
