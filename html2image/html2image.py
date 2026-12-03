@@ -157,11 +157,12 @@ class Html2Image():
         - `custom_flags`: list of str or str, optional
             + Flags for the headless browser. They will replace its default
               flags, such as ``--hide-scrollbars``. For the ``'chrome'`` and
-              ``'edge'`` browsers, the default flags also include
-              ``--disable-background-networking``,
-              ``--disable-component-update`` and
-              ``--disable-features=PreconnectToSearch``, which reduce the
-              connections the browser makes in the background.
+              ``'edge'`` browsers, the other default flags will reduce the
+              connections the browser makes in the background, turn off
+              its built-in extensions that run in the background, and
+              avoid problems with shared memory in Docker and with the
+              system keyring on Linux and macOS. ``browser.flags`` gives
+              the full list.
             + On Windows, the ``'chrome'`` and ``'edge'`` browsers will also
               be started with ``--disable-skia-graphite``, which keeps
               screenshots fast with a graphics card. This flag will not be

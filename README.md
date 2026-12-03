@@ -351,7 +351,7 @@ For ease of use, some flags are set by default. However default flags are not us
 # Taking a look at the default flags (default Chrome/CDP backend)
 >>> hti = Html2Image()
 >>> hti.browser.flags
-['--hide-scrollbars', '--disable-background-networking', '--disable-component-update', '--disable-features=PreconnectToSearch']
+['--hide-scrollbars', '--disable-background-networking', '--disable-component-update', '--disable-features=PreconnectToSearch,NetworkTimeServiceQuerying', '--disable-component-extensions-with-background-pages', '--disable-dev-shm-usage', '--password-store=basic', '--use-mock-keychain']
 
 # Legacy Chrome CLI backend
 >>> legacy = Html2Image(browser='chrome-headless')
@@ -369,7 +369,11 @@ For ease of use, some flags are set by default. However default flags are not us
 ['--a', '--b']
 ```
 
-With the `chrome` and `edge` browsers, the last three default flags will keep the browser from checking for updates of its components and connecting to its search engine in advance each time it starts.
+With the `chrome` and `edge` browsers, the default flags other than `--hide-scrollbars` will:
+
+- keep the browser, each time it starts, from checking for updates of its components, connecting to its search engine in advance and asking a server for the time.
+- turn off the built-in extensions that run in the background, to save memory. Pages will then only find the speech synthesis voices installed on the system, not the browser's online voices.
+- avoid crashes in Docker containers with little shared memory, and keep the system keyring from asking for a password on Linux and macOS.
 
 ### Capturing a single element from a page
 
