@@ -157,6 +157,33 @@ def test_skia_graphite_disabled_on_windows(
     assert commands[0].count("--disable-skia-graphite") == expected
 
 
+@pytest.mark.parametrize("browser", ["chrome", "edge"])
+@pytest.mark.parametrize(
+    "custom_flags, expected",
+    [(None, True), (["--proxy-server=http://127.0.0.1:8080"], False)],
+)
+def test_background_networking_disabled_by_default(
+    monkeypatch, browser, custom_flags, expected
+):
+    commands = []
+
+    def fake_popen(command, **kwargs):
+        commands.append(command)
+        return FakeProcess()
+
+    hti = Html2Image(browser=browser, custom_flags=custom_flags)
+    monkeypatch.setattr(chrome_cdp.subprocess, "Popen", fake_popen)
+    hti.browser._start_chrome()
+    hti.browser.__exit__()
+
+    for flag in (
+        "--disable-background-networking",
+        "--disable-component-update",
+        "--disable-features=PreconnectToSearch",
+    ):
+        assert (flag in commands[0]) is expected
+
+
 def _save_screenshot(command):
     """Creates an empty file where the legacy browser run by `command`
     would save its image."""

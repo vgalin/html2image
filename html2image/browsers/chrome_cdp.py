@@ -97,6 +97,12 @@ class ChromeCDP(CDPBrowser, ConcurrentBrowser):
         if not flags:
             self.flags = [
                 '--hide-scrollbars',
+                # Chrome and Edge would otherwise make background connections
+                # at each start, for example to check for component updates
+                # and to connect to their search engine in advance.
+                '--disable-background-networking',
+                '--disable-component-update',
+                '--disable-features=PreconnectToSearch',
             ]
         else:
             self.flags = [flags] if isinstance(flags, str) else flags
