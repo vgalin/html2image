@@ -1,6 +1,6 @@
 from .browser import Browser, remove_profile
 from ._legacy import run_screenshot, temporary_path
-from .search_utils import find_firefox
+from .search_utils import find_firefox, snap_folder
 
 import logging
 import os
@@ -99,7 +99,9 @@ class FirefoxHeadlessScreenshot(Browser):
         else:
             target_url = input
 
-        profile_dir = tempfile.mkdtemp(prefix='html2image_firefox_cli_')
+        profile_dir = tempfile.mkdtemp(
+            prefix='html2image_firefox_cli_', dir=snap_folder(self.executable),
+        )
         try:
             strict_origin = 'false' if self.allow_scripts_to_read_files else 'true'
             # Firefox will not ask Windows to start it again after a restart

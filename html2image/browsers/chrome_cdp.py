@@ -9,7 +9,7 @@ from .browser import (
     remove_profile,
 )
 from ._page_fit_common import DEFAULT_MAX_PIXELS
-from .search_utils import find_chrome
+from .search_utils import find_chrome, snap_folder
 from . import _chromium_page_fit, _selector
 from ..exceptions import (
     BrowserError,
@@ -213,7 +213,9 @@ class ChromeCDP(CDPBrowser, ConcurrentBrowser):
         # A wrong color is reported before Chrome starts.
         self._background_color('png')
 
-        self._user_data_dir = tempfile.mkdtemp(prefix='html2image_cdp_')
+        self._user_data_dir = tempfile.mkdtemp(
+            prefix='html2image_cdp_', dir=snap_folder(self.executable),
+        )
         self._current_port = self.cdp_port
 
         requested_port = self.cdp_port if self.cdp_port is not None else 0

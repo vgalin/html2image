@@ -21,6 +21,7 @@ from typing import List
 
 from html2image.browsers import chrome, chrome_cdp, edge, edge_cdp, firefox, firefox_bidi
 from html2image.browsers import _page_fit_common as page_fit
+from html2image.browsers.search_utils import snap_folder
 from html2image.browsers.browser import (
     PAGE_LOAD_TIMEOUT, START_TIMEOUT,
     Browser, CDPBrowser, BiDiBrowser, ConcurrentBrowser,
@@ -150,6 +151,10 @@ class Html2Image():
 
         - `temp_path` : str, optional
             + Path to a directory that will be used to store temporary files.
+            + Default is an html2image folder in the temporary folder of the
+              system. If the browser is a snap, such as Chromium and Firefox
+              on Ubuntu, this folder will be in ``~/snap/<name>/common``
+              instead.
 
         - `keep_temp_files` : bool, optional
             + If True, will not automatically remove temporary files created.
@@ -296,7 +301,6 @@ class Html2Image():
 
         self.output_path = output_path
         self.size = size
-        self.temp_path = temp_path
         self.keep_temp_files = keep_temp_files
         self.add_doctype = add_doctype
         self.browser: Browser = None
@@ -367,6 +371,8 @@ class Html2Image():
         # All the browsers get both, the legacy ones included.
         self.browser.start_timeout = start_timeout
         self.browser.page_load_timeout = page_load_timeout
+        # The default folder depends on the browser.
+        self.temp_path = temp_path
 
     @property
     def temp_path(self):
@@ -375,7 +381,9 @@ class Html2Image():
     @temp_path.setter
     def temp_path(self, value):
         if value is None:
-            temp_dir = os.environ['TMP'] if os.name == 'nt' else '/tmp'
+            temp_dir = snap_folder(self.browser.executable) or (
+                os.environ['TMP'] if os.name == 'nt' else '/tmp'
+            )
             temp_dir = os.path.join(temp_dir, 'html2image')
         else:
             temp_dir = value
