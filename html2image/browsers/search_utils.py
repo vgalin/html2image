@@ -3,6 +3,7 @@ from ..exceptions import BrowserNotFoundError
 import logging
 import os
 import platform
+import re
 import shutil
 import subprocess
 
@@ -30,6 +31,37 @@ FIREFOX_EXECUTABLE_ENV_VAR_CANDIDATES = [
     'FIREFOX_BIN',
     'FIREFOX_EXE',
 ]
+
+
+def snap_folder(executable):
+    """Return a folder that the snap started by `executable` can read, or
+    None if `executable` does not start a snap.
+
+    A snap has its own /tmp, and cannot read the hidden folders of the
+    home folder. On Ubuntu, /usr/bin/firefox and /usr/bin/chromium-browser
+    can be scripts that start the snap.
+    """
+    path = shutil.which(executable) if platform.system() == 'Linux' else None
+    if path is None:
+        return None
+    if path.startswith('/snap/bin/'):
+        name = os.path.basename(path)
+    else:
+        try:
+            with open(path, 'rb') as file:
+                start = file.read(4096)
+        except OSError:
+            return None
+        match = re.search(rb'/snap/bin/([\w.-]+)', start)
+        if not start.startswith(b'#!') or not match:
+            return None
+        name = match.group(1).decode()
+    # /snap/bin/<snap>.<command> starts a command of the snap.
+    folder = os.path.join(
+        os.path.expanduser('~'), 'snap', name.split('.')[0], 'common',
+    )
+    os.makedirs(folder, exist_ok=True)
+    return folder
 
 
 def get_command_origin(command):
