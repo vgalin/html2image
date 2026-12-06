@@ -1,0 +1,68 @@
+# Temporary trial of html2image with the Chromium and Firefox snaps.
+# Only on the essai/chromium-snap branch, which will never be merged.
+name: Essai snap
+
+on:
+  push:
+    branches: [essai/chromium-snap]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  snap:
+    name: ${{ matrix.browser }} snap
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v10.3.3
+
+      - name: Install the snap
+        run: |
+          sudo snap install ${{ matrix.browser }}
+          snap list
+          snap connections ${{ matrix.browser }}
+          # The snaps first, as on a desktop Ubuntu with no other browser.
+          echo /snap/bin >> "$GITHUB_PATH"
+          env | grep -i -E 'chrom|firefox|html2image' || true
+          sysctl kernel.apparmor_restrict_unprivileged_userns || true
+
+      - name: Install develop and 2.0.7
+        run: |
+          uv venv --python 3.12 "$HOME/venv-dev"
+          uv pip install --python "$HOME/venv-dev/bin/python" -e ".[full-page]" pillow pypdf
+          uv venv --python 3.12 "$HOME/venv-207"
+          uv pip install --python "$HOME/venv-207/bin/python" html2image==2.0.7 pillow
+
+      - name: Warm up the snap
+        run: |
+          mkdir -p "$HOME/h2i_out"
+          if [ "${{ matrix.browser }}" = chromium ]; then
+            time timeout 180 /snap/bin/chromium --headless=new --dump-dom about:blank | head -3 || true
+          else
+            time timeout 180 /snap/bin/firefox --headless --screenshot "$HOME/h2i_out/warmup.png" about:blank || true
+          fi
+
+      - name: Trial with develop
+        run: $HOME/venv-dev/bin/python .github/snap_trial/essai_snap.py develop ${{ matrix.browser }}
+
+      - name: Trial with 2.0.7
+        if: ${{ !cancelled() }}
+        run: $HOME/venv-207/bin/python .github/snap_trial/essai_snap.py 2.0.7 ${{ matrix.browser }}
+
+      - name: Where the snap wrote its files
+        if: ${{ !cancelled() }}
+        run: bash .github/snap_trial/diagnostic.sh ${{ matrix.browser }} 2>&1 | tee "$HOME/h2i_out/diagnostic.txt"
+
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: essai-${{ matrix.browser }}
+          path: ~/h2i_out
