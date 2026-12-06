@@ -34,12 +34,31 @@ jobs:
           env | grep -i -E 'chrom|firefox|html2image' || true
           sysctl kernel.apparmor_restrict_unprivileged_userns || true
 
-      - name: Install develop and 2.0.7
+      - name: Install html2image with the fix
         run: |
           uv venv --python 3.12 "$HOME/venv-dev"
           uv pip install --python "$HOME/venv-dev/bin/python" -e ".[full-page]" pillow pypdf
-          uv venv --python 3.12 "$HOME/venv-207"
-          uv pip install --python "$HOME/venv-207/bin/python" html2image==2.0.7 pillow
+
+      # The script that Ubuntu installs as /usr/bin/chromium-browser or
+      # /usr/bin/firefox to start the snap.
+      - name: Get the Ubuntu script that starts the snap
+        run: |
+          if [ "${{ matrix.browser }}" = chromium ]; then
+            package=chromium-browser
+          else
+            package=firefox
+          fi
+          mkdir -p "$HOME/wrappers" "$RUNNER_TEMP/debs"
+          cd "$RUNNER_TEMP/debs"
+          apt-cache policy "$package"
+          apt-get download "$package" || true
+          ls -la
+          dpkg-deb -x ./"$package"_*.deb extracted || true
+          ls -la extracted/usr/bin || true
+          if head -c 2 "extracted/usr/bin/$package" 2>/dev/null | grep -q '#!'; then
+            cp "extracted/usr/bin/$package" "$HOME/wrappers/$package"
+            cat "$HOME/wrappers/$package"
+          fi
 
       - name: Warm up the snap
         run: |
@@ -50,12 +69,8 @@ jobs:
             time timeout 180 /snap/bin/firefox --headless --screenshot "$HOME/h2i_out/warmup.png" about:blank || true
           fi
 
-      - name: Trial with develop
-        run: $HOME/venv-dev/bin/python .github/snap_trial/essai_snap.py develop ${{ matrix.browser }}
-
-      - name: Trial with 2.0.7
-        if: ${{ !cancelled() }}
-        run: $HOME/venv-207/bin/python .github/snap_trial/essai_snap.py 2.0.7 ${{ matrix.browser }}
+      - name: Trial with the fix
+        run: $HOME/venv-dev/bin/python .github/snap_trial/essai_snap.py correction ${{ matrix.browser }}
 
       - name: Where the snap wrote its files
         if: ${{ !cancelled() }}
@@ -66,3 +81,29 @@ jobs:
         with:
           name: essai-${{ matrix.browser }}
           path: ~/h2i_out
+
+  # The usual tests, without snap, to check that the fix breaks nothing.
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v10.3.3
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: uv sync --extra test --extra full-page
+
+      - name: Allow the browser sandbox
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      - name: Warm up the browsers
+        run: |
+          chromium --headless=new --dump-dom about:blank > /dev/null
+          microsoft-edge --headless=new --dump-dom about:blank > /dev/null
+          firefox --headless --screenshot "$RUNNER_TEMP/warmup.png" about:blank
+
+      - name: Run tests
+        run: uv run pytest -q

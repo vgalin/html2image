@@ -4,6 +4,7 @@ browser="$1"
 set -x
 
 ls -la /tmp | grep -i -E 'html2image|probe' || true
+ls -laR "$HOME/snap/$browser/common" | head -30 || true
 sudo ls -la /tmp/snap-private-tmp/ || true
 sudo find /tmp/snap-private-tmp -maxdepth 5 \
   \( -name 'html2image*' -o -name DevToolsActivePort -o -name 'probe*' \) \

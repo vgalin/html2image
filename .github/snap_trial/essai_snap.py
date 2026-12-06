@@ -27,6 +27,12 @@ TEMP_PATHS = {
     'hidden': HOME / '.h2i_temp',
 }
 EXECUTABLES = {'chromium': '/snap/bin/chromium', 'firefox': '/snap/bin/firefox'}
+# Scripts that start the snap, as /usr/bin/chromium-browser and
+# /usr/bin/firefox on Ubuntu.
+WRAPPERS = {
+    'chromium': HOME / 'wrappers' / 'chromium-browser',
+    'firefox': HOME / 'wrappers' / 'firefox',
+}
 RED = (200, 30, 30)
 BLUE = (30, 30, 200)
 MARK = 'SNAPMARK'
@@ -96,6 +102,8 @@ def run_case(mode, finding, variant, case, name):
     browser = 'firefox' if mode.startswith('firefox') else 'chromium'
     if finding == 'path':
         kwargs['browser_executable'] = EXECUTABLES[browser]
+    elif finding == 'wrapper':
+        kwargs['browser_executable'] = str(WRAPPERS[browser])
     temp_path = TEMP_PATHS[variant.split('+')[0]]
     if temp_path is not None:
         kwargs['temp_path'] = str(temp_path)
@@ -159,6 +167,15 @@ def plan(label, browser):
             for finding in ('auto', 'path') for variant in ('tmp', 'home')
         ]
     mode = 'chrome' if browser == 'chromium' else 'firefox'
+    if label == 'correction':
+        return [
+            (mode, finding, variant, CASES)
+            for finding in ('auto', 'path', 'wrapper')
+            for variant in ('tmp', 'home')
+        ] + [
+            (f'{mode}-headless', finding, 'tmp', ['html_str', 'url'])
+            for finding in ('auto', 'wrapper')
+        ]
     rows = [
         (mode, finding, variant, CASES)
         for finding in ('auto', 'path') for variant in ('tmp', 'home')
@@ -212,6 +229,13 @@ def main(label, browser):
     for folder in (OUT / 'logs', PAGES, TMPDIR):
         folder.mkdir(parents=True, exist_ok=True)
     PAGE.write_text(PAGE_HTML, encoding='utf-8')
+    wrapper = WRAPPERS[browser]
+    if not wrapper.is_file():
+        print(f'{wrapper}: script fait main', flush=True)
+        wrapper.parent.mkdir(exist_ok=True)
+        wrapper.write_text(f'#!/bin/sh\nexec {EXECUTABLES[browser]} "$@"\n')
+        wrapper.chmod(0o755)
+    print(wrapper.read_text(errors='replace'), flush=True)
     for name in ENV_VARS:
         if os.environ.pop(name, None) is not None:
             print(f'{name} retirée de l\'environnement', flush=True)
