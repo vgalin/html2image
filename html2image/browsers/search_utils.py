@@ -185,22 +185,28 @@ def find_chrome(user_given_executable=None):
             if command_origin:
                 return command_origin
 
-        # On a non-Windows OS, we can validate in a basic way that
-        # user_given_executable leads to a Chrome / Chromium executable,
-        # or is a command, using the --version flag
-        else:
+        # On a non-Windows OS, any executable file or command is accepted.
+        # Its --version is only read to warn about an executable that does
+        # not seem to be Chrome or Chromium.
+        elif shutil.which(user_given_executable):
             try:
-                if 'chrom' in subprocess.check_output(
-                    [user_given_executable, '--version']
-                ).decode('utf-8').lower():
-                    return user_given_executable
+                version = subprocess.check_output(
+                    [user_given_executable, '--version'], timeout=10,
+                ).decode('utf-8').strip()
             except Exception:
-                pass
+                version = ''
+            if 'chrom' not in version.lower():
+                logger.warning(
+                    '%r was given as the Chrome executable, but its '
+                    '--version output %r does not name Chrome or Chromium. '
+                    'It will still be used.', user_given_executable, version,
+                )
+            return user_given_executable
 
-        # We got a user_given_executable but couldn't validate it
+        # We got a user_given_executable but couldn't find it
         raise BrowserNotFoundError(
-            'Failed to find a seemingly valid chrome executable '
-            'in the given path.'
+            f'{user_given_executable!r} was given as the Chrome executable, '
+            'but it is not an executable file or a command found in PATH.'
         )
 
     # Executable not in ENV or given by the user, try to find it
