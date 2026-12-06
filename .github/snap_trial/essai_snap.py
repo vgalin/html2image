@@ -25,7 +25,10 @@ TEMP_PATHS = {
     'tmp': None,
     'home': HOME / 'h2i_temp',
     'hidden': HOME / '.h2i_temp',
+    'outtmp': None,
 }
+# Output folder of the 'outtmp' variant, which snaps cannot write to.
+OUT_TMP = Path('/tmp/h2i_out_tmp')
 EXECUTABLES = {'chromium': '/snap/bin/chromium', 'firefox': '/snap/bin/firefox'}
 # Scripts that start the snap, as /usr/bin/chromium-browser and
 # /usr/bin/firefox on Ubuntu.
@@ -98,7 +101,8 @@ def run_case(mode, finding, variant, case, name):
     import html2image
     print('html2image:', html2image.__file__, flush=True)
     develop = is_develop()
-    kwargs = {'browser': mode, 'output_path': str(OUT), 'size': (800, 600)}
+    output = OUT_TMP if variant == 'outtmp' else OUT
+    kwargs = {'browser': mode, 'output_path': str(output), 'size': (800, 600)}
     browser = 'firefox' if mode.startswith('firefox') else 'chromium'
     if finding == 'path':
         kwargs['browser_executable'] = EXECUTABLES[browser]
@@ -167,6 +171,12 @@ def plan(label, browser):
             for finding in ('auto', 'path') for variant in ('tmp', 'home')
         ]
     mode = 'chrome' if browser == 'chromium' else 'firefox'
+    if label == 'complements':
+        return [
+            (mode, 'auto', 'tmp', ['html_str']),
+            (mode, 'auto', 'outtmp', ['html_str']),
+            (f'{mode}-headless', 'auto', 'outtmp', ['html_str']),
+        ]
     if label == 'correction':
         return [
             (mode, finding, variant, CASES)
@@ -225,6 +235,27 @@ def run_child(name, args, env, timeout):
     return result
 
 
+def run_cli(browser):
+    """Takes a screenshot with the hti command, as a user would."""
+    output = OUT / 'cli'
+    command = [
+        str(Path(sys.executable).with_name('hti')),
+        '--browser', 'chrome' if browser == 'chromium' else 'firefox',
+        '--html-string', PAGE_HTML, '--save-as', 'cli.png',
+        '--output-path', str(output), '--browser-start-timeout', '30',
+    ]
+    result = subprocess.run(
+        command, capture_output=True, text=True, timeout=120, cwd=HOME,
+    )
+    (OUT / 'logs' / 'cli.log').write_text(
+        result.stdout + result.stderr, encoding='utf-8',
+    )
+    print(result.stdout[-2000:], result.stderr[-2000:], flush=True)
+    if not (output / 'cli.png').is_file():
+        return 'pas de fichier', f'code {result.returncode}'
+    return check_image(output / 'cli.png')
+
+
 def main(label, browser):
     for folder in (OUT / 'logs', PAGES, TMPDIR):
         folder.mkdir(parents=True, exist_ok=True)
@@ -277,6 +308,10 @@ def main(label, browser):
         lines.append(
             f'| {mode} | {finding} | {variant} | ' + ' | '.join(cells) + ' |'
         )
+    if label == 'complements':
+        status, detail = run_cli(browser)
+        print(f'hti: {status} {detail}', flush=True)
+        lines.append(f'| hti (commande) | auto | tmp | {status} |' + ' — |' * 4)
     table = '\n'.join(lines) + '\n\n'
     print(table)
     (OUT / f'resultats_{label}_{browser}.json').write_text(

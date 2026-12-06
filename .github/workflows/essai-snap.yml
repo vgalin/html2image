@@ -69,8 +69,8 @@ jobs:
             time timeout 180 /snap/bin/firefox --headless --screenshot "$HOME/h2i_out/warmup.png" about:blank || true
           fi
 
-      - name: Trial with the fix
-        run: $HOME/venv-dev/bin/python .github/snap_trial/essai_snap.py correction ${{ matrix.browser }}
+      - name: Trial of the hti command and of an output folder in /tmp
+        run: $HOME/venv-dev/bin/python .github/snap_trial/essai_snap.py complements ${{ matrix.browser }}
 
       - name: Where the snap wrote its files
         if: ${{ !cancelled() }}
@@ -82,28 +82,51 @@ jobs:
           name: essai-${{ matrix.browser }}
           path: ~/h2i_out
 
-  # The usual tests, without snap, to check that the fix breaks nothing.
-  tests:
+  # Issue #75: Google Chrome, not run as root, with /tmp/chrome unwritable.
+  crash-dir:
+    name: "#75 /tmp/chrome"
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
 
       - uses: astral-sh/setup-uv@v10.3.3
-        with:
-          python-version: "3.12"
 
-      - name: Install dependencies
-        run: uv sync --extra test --extra full-page
+      - name: Install develop and 2.0.7
+        run: |
+          uv venv --python 3.12 "$HOME/venv-dev"
+          uv pip install --python "$HOME/venv-dev/bin/python" -e . pillow
+          uv venv --python 3.12 "$HOME/venv-207"
+          uv pip install --python "$HOME/venv-207/bin/python" html2image==2.0.7 pillow
 
+      # Recent Ubuntu versions forbid unprivileged user namespaces, which the
+      # sandbox of Chromium-based browsers needs to start.
       - name: Allow the browser sandbox
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
-      - name: Warm up the browsers
+      - name: Make /tmp/chrome unwritable
         run: |
-          chromium --headless=new --dump-dom about:blank > /dev/null
-          microsoft-edge --headless=new --dump-dom about:blank > /dev/null
-          firefox --headless --screenshot "$RUNNER_TEMP/warmup.png" about:blank
+          sudo mkdir /tmp/chrome
+          sudo chmod 700 /tmp/chrome
+          ls -ld /tmp/chrome
+          id
+          google-chrome --version
+          find ~ /tmp -maxdepth 4 -iname '*crash*' 2>/dev/null || true
 
-      - name: Run tests
-        run: uv run pytest -q
+      - name: Trial with 2.0.7
+        run: timeout 150 $HOME/venv-207/bin/python .github/snap_trial/essai_75.py 2.0.7 || true
+
+      - name: Trial with develop
+        run: timeout 150 $HOME/venv-dev/bin/python .github/snap_trial/essai_75.py develop || true
+
+      - name: Where Chrome wrote its crash reports
+        run: |
+          sudo ls -la /tmp/chrome
+          find ~ -maxdepth 5 -iname '*crash*' 2>/dev/null || true
+          sudo find /tmp -maxdepth 4 -iname '*crash*' || true
+
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: essai-75
+          path: ~/h2i_out
