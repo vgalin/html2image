@@ -17,7 +17,9 @@ import json
 import logging
 import pickle
 import pytest
+import subprocess
 import sys
+import types
 
 ERROR_CLASSES = [
     Html2ImageError,
@@ -178,6 +180,41 @@ def test_executable_in_variable(executable_lookup, caplog, browser, variable):
 
     assert hti.browser.executable == sys.executable
     assert f"given by the {variable} environment variable" in caplog.text
+
+
+# Some builds of Chromium, such as the headless shell of RHEL, do not give
+# their name with --version (#56).
+@pytest.mark.parametrize("browser", ["chrome", "chrome-headless"])
+@pytest.mark.parametrize("version", [
+    b"HeadlessShell 96.0",
+    subprocess.CalledProcessError(1, "--version"),
+    subprocess.TimeoutExpired("--version", 10),
+], ids=["other name", "error", "no answer"])
+def test_given_executable_that_does_not_say_chrome(
+    monkeypatch, caplog, browser, version,
+):
+    timeouts = []
+
+    def check_output(command, timeout=None):
+        timeouts.append(timeout)
+        if isinstance(version, Exception):
+            raise version
+        return version
+
+    monkeypatch.delenv("HTML2IMAGE_TOGGLE_ENV_VAR_LOOKUP", raising=False)
+    # Only Linux and macOS run the executable to check it.
+    monkeypatch.setattr(
+        search_utils, "platform", types.SimpleNamespace(system=lambda: "Linux")
+    )
+    monkeypatch.setattr(subprocess, "check_output", check_output)
+
+    with caplog.at_level(logging.WARNING, logger="html2image"):
+        hti = Html2Image(browser=browser, browser_executable=sys.executable)
+
+    assert hti.browser.executable == sys.executable
+    assert "does not name Chrome or Chromium" in caplog.text
+    # An executable that does not answer will not block forever.
+    assert timeouts == [10]
 
 
 # Edge runs the code of Chrome.

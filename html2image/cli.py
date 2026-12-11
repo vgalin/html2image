@@ -182,6 +182,13 @@ def build_parser():
         help='Do not start the pages of --html-string with '
              '<!DOCTYPE html>, to get the rendering of html2image 2.x.'
     )
+    group_hti_init.add_argument(
+        '--no-wrap-html',
+        dest='wrap_html',
+        action='store_false',
+        help='Capture each --html-string as it is, without adding <html>, '
+             '<head> and <body> tags. Cannot be used with --css-string.'
+    )
 
     # Screenshot sources arguments
     group_sources = parser.add_argument_group(
@@ -352,6 +359,9 @@ def check_usage(parser, args):
             if name.lower().endswith('.pdf'):
                 parser.error(f'{name}: add --pdf to save PDF files')
 
+    if args.css_string and not args.wrap_html:
+        parser.error('--css-string cannot be used with --no-wrap-html')
+
     for dest, needed in REQUIRED_OPTIONS.items():
         if given(dest) and not getattr(args, needed):
             parser.error(
@@ -384,6 +394,7 @@ def run(args):
         'page_load_timeout': args.page_load_timeout,
         'allow_scripts_to_read_files': args.allow_scripts_to_read_files,
         'add_doctype': args.add_doctype,
+        'wrap_html': args.wrap_html,
     }
 
     # Only pass cdp_port / bidi_port if the selected browser uses the protocol
