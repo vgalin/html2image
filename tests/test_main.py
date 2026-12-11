@@ -105,6 +105,31 @@ def test_default_chrome_cdp_port_is_automatic():
     assert hti.browser.cdp_port is None
 
 
+def test_browser_cannot_be_changed_by_name():
+    hti = Html2Image(browser='chrome')
+    browser = hti.browser
+
+    with pytest.raises(TypeError, match=re.escape(
+        "'firefox' was assigned to Html2Image.browser, but a browser cannot "
+        "be changed by name once Html2Image is created. Create a new object "
+        "instead, such as Html2Image(browser='firefox')."
+    )):
+        hti.browser = 'firefox'
+    assert hti.browser is browser
+
+
+def test_browser_executable_reads_and_changes_the_browser(monkeypatch):
+    hti = Html2Image(browser='chrome')
+    monkeypatch.setattr(chrome_cdp, "find_chrome", lambda executable: (
+        f"found {executable}"
+    ))
+
+    hti.browser_executable = "chromium"
+
+    assert hti.browser.executable == "found chromium"
+    assert hti.browser_executable == "found chromium"
+
+
 # The tests below replace subprocess functions only after creating
 # Html2Image: on macOS, finding the browser runs it with subprocess.
 class FakeProcess:

@@ -382,6 +382,31 @@ class Html2Image():
         self.browser.page_load_timeout = page_load_timeout
 
     @property
+    def browser(self):
+        return self._browser
+
+    @browser.setter
+    def browser(self, value):
+        if isinstance(value, str):
+            raise TypeError(
+                f'{value!r} was assigned to Html2Image.browser, but a '
+                'browser cannot be changed by name once Html2Image is '
+                'created. Create a new object instead, such as '
+                f'Html2Image(browser={value!r}).'
+            )
+        self._browser = value
+
+    @property
+    def browser_executable(self):
+        """ Path or command of the browser executable. A new value will be
+        used the next time html2image starts the browser. """
+        return self.browser.executable
+
+    @browser_executable.setter
+    def browser_executable(self, value):
+        self.browser.executable = value
+
+    @property
     def temp_path(self):
         return self._temp_path
 
