@@ -1213,7 +1213,7 @@ def test_timeout_option_comes_from_the_argument_then_the_variable(
 
 
 @pytest.mark.parametrize("browser, module, finder", [
-    ("chrome-headless", chrome, "_find_chrome"),
+    ("chrome-headless", chrome, "find_chrome"),
     ("edge-headless", edge, "_find_edge"),
     ("firefox-headless", firefox, "find_firefox"),
 ])
@@ -1389,7 +1389,7 @@ def test_firefox_page_load_timeout_can_be_set(monkeypatch, bidi_browser):
 def legacy_browser(request, monkeypatch):
     if request.param == "chrome":
         monkeypatch.setattr(
-            chrome, "_find_chrome", lambda executable: "chrome"
+            chrome, "find_chrome", lambda executable: "chrome"
         )
         return chrome.ChromeHeadless()
     monkeypatch.setattr(firefox, "find_firefox", lambda executable: "firefox")

@@ -378,6 +378,53 @@ def test_prepare_html_string_doctype(add_doctype):
     assert html.startswith("<html>") is not add_doctype
 
 
+def test_wrap_html_false_captures_html_str_as_it_is(
+    monkeypatch, tmp_path, output_path
+):
+    pages = []
+    hti = Html2Image(
+        browser='chrome',
+        output_path=output_path,
+        temp_path=str(tmp_path / "temp"),
+        wrap_html=False,
+    )
+    monkeypatch.setattr(
+        hti.browser, 'screenshot',
+        lambda input, **kwargs: pages.append(Path(input).read_text("utf-8")),
+    )
+    html = '<html lang="en"><body>Hello</body></html>'
+
+    hti.screenshot(html_str=html, save_as='page.png')
+
+    assert pages == [html]
+
+
+@pytest.mark.parametrize("method, save_as", [
+    ("screenshot", "page.png"), ("pdf", "page.pdf"),
+])
+def test_wrap_html_false_refuses_css_str(
+    monkeypatch, method, save_as, output_path
+):
+    loaded = []
+    hti = Html2Image(
+        browser='chrome', output_path=output_path, wrap_html=False
+    )
+    monkeypatch.setattr(
+        hti.browser, 'screenshot', lambda **kwargs: loaded.append(kwargs)
+    )
+
+    with pytest.raises(ValueError, match=re.escape(
+        "css_str was given, but it cannot be used with wrap_html=False, "
+        "which captures html_str as it is. Put the CSS in a <style> tag "
+        "in html_str instead."
+    )):
+        getattr(hti, method)(
+            html_str='<p>Hello</p>', css_str='p { color: red }',
+            save_as=save_as,
+        )
+    assert loaded == []
+
+
 COMPAT_MODE_HTML = """
 <script>
     const standard = document.compatMode === "CSS1Compat";
