@@ -186,6 +186,17 @@ class Html2Image():
               some layouts.
             + Default is True.
 
+        - `wrap_html` : bool, optional
+            + If True, the HTML of `html_str` will be put in a page with
+              `<html>`, `<head>` and `<body>` tags, and the CSS of
+              `css_str` and `css_file` will be added to its `<head>`.
+            + If False, `html_str` will be captured as it is, for strings
+              that are already full pages. `add_doctype` will then have no
+              effect, `css_str` will raise `ValueError`, and `css_file`
+              will only be copied next to the page, for pages that link to
+              it.
+            + Default is True.
+
         - `max_concurrency` : int, optional
             + Maximum number of screenshots or PDFs that can be made at
               the same time, from several threads. Each one will use
@@ -283,6 +294,7 @@ class Html2Image():
         disable_logging=False,
         allow_scripts_to_read_files=False,
         add_doctype=True,
+        wrap_html=True,
         max_concurrency=1,
         isolate_pages=True,
         browser_start_timeout=None,
@@ -299,6 +311,7 @@ class Html2Image():
         self.temp_path = temp_path
         self.keep_temp_files = keep_temp_files
         self.add_doctype = add_doctype
+        self.wrap_html = wrap_html
         self.browser: Browser = None
 
         browser_class = browser_map[browser.lower()]
@@ -1373,6 +1386,13 @@ class Html2Image():
         for name in save_as_filenames:
             self._check_filename(name)
 
+        if css_strings and not self.wrap_html:
+            raise ValueError(
+                'css_str was given, but it cannot be used with '
+                'wrap_html=False, which captures html_str as it is. Put the '
+                'CSS in a <style> tag in html_str instead.'
+            )
+
         css_style_string = '\n'.join(css_strings) + '\n'
 
         if css_files:
@@ -1402,9 +1422,12 @@ class Html2Image():
 
                 base_name, _ = os.path.splitext(names[0])
 
-                content = Html2Image._prepare_html_string(
-                    html, css_style_string, self.add_doctype
-                )
+                if self.wrap_html:
+                    content = Html2Image._prepare_html_string(
+                        html, css_style_string, self.add_doctype
+                    )
+                else:
+                    content = html
 
                 with self._temp_file(base_name + '.html') as html_filename:
                     self.load_str(content=content, as_filename=html_filename)

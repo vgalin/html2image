@@ -138,6 +138,7 @@ def test_cli_does_not_forward_bidi_port_for_chrome(fake, hti, capsys):
             {"allow_scripts_to_read_files": True},
         ),
         (["--no-add-doctype"], {"add_doctype": False}),
+        (["--no-wrap-html"], {"wrap_html": False}),
         (
             ["--custom-flags=--no-sandbox", "--custom-flags=--disable-gpu"],
             {"custom_flags": ["--no-sandbox", "--disable-gpu"]},
@@ -185,6 +186,7 @@ def test_cli_leaves_the_library_defaults(fake, hti):
         assert key not in fake.init_kwargs
     assert fake.init_kwargs["allow_scripts_to_read_files"] is False
     assert fake.init_kwargs["add_doctype"] is True
+    assert fake.init_kwargs["wrap_html"] is True
     assert fake.method == "screenshot"
     for key in ("save_as", "selector", "full_page_profile"):
         assert key not in fake.call_kwargs
@@ -268,6 +270,10 @@ def test_cli_reads_paper_size_as_width_and_height(fake, hti):
         (
             HTML + ["--full-page-profile", "fast"],
             "--full-page-profile only works with --full-page",
+        ),
+        (
+            HTML + ["--no-wrap-html", "--css-string", "p { color: red }"],
+            "--css-string cannot be used with --no-wrap-html",
         ),
         (HTML + ["--page-load-timeout", "abc"], "invalid float value"),
         (
