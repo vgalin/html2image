@@ -9,7 +9,7 @@ from .browser import (
     remove_profile,
 )
 from ._page_fit_common import DEFAULT_MAX_PIXELS
-from .search_utils import find_firefox
+from .search_utils import find_firefox, snap_folder
 from . import _firefox_page_fit, _selector
 from ..exceptions import (
     BrowserError,
@@ -320,7 +320,10 @@ class FirefoxBiDi(BiDiBrowser, ConcurrentBrowser):
         if self.proc is not None and self.proc.poll() is None:
             return
 
-        self._profile_dir = tempfile.mkdtemp(prefix='html2image_firefox_bidi_')
+        self._profile_dir = tempfile.mkdtemp(
+            prefix='html2image_firefox_bidi_',
+            dir=snap_folder(self.executable),
+        )
         self._write_profile_prefs(self._profile_dir)
         self._current_port = self._pick_port()
 

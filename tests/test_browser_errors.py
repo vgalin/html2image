@@ -33,6 +33,7 @@ import json
 import logging
 import math
 import os
+import platform
 import pytest
 import re
 import shutil
@@ -642,6 +643,9 @@ def test_chrome_that_fails_to_launch_is_launched_again(
 ):
     # Its profile is created first, in the temporary directory.
     monkeypatch.setattr(chrome_cdp.tempfile, "tempdir", str(tmp_path))
+    # On Windows, the first call to platform.system() can run "ver", and
+    # html2image calls it when Chrome starts, to look for a snap.
+    platform.system()
     launches = []
 
     def popen(command, **kwargs):
